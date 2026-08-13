@@ -124,3 +124,31 @@ def complex_relative_rms(
     if denom == 0.0:
         raise ValueError("reference is zero on selected samples")
     return float(np.linalg.norm(values[valid] - reference[valid]) / denom)
+
+def convergence_q(
+    updated_thickness: np.ndarray,
+    previous_thickness: np.ndarray,
+    inversion_mask: np.ndarray,
+    nominal_thickness: float,
+    *,
+    damage_threshold_fraction: float = 0.05,
+) -> float:
+    """Published average relative thickness-change convergence parameter."""
+    updated = np.asarray(updated_thickness, dtype=float)
+    previous = np.asarray(previous_thickness, dtype=float)
+    mask = np.asarray(inversion_mask, dtype=bool)
+    if updated.shape != previous.shape or updated.shape != mask.shape:
+        raise ValueError("updated_thickness, previous_thickness and mask must match")
+    nominal = float(nominal_thickness)
+    threshold = float(damage_threshold_fraction)
+    if not np.isfinite(nominal) or nominal <= 0.0:
+        raise ValueError("nominal_thickness must be positive and finite")
+    if not np.isfinite(threshold) or not (0.0 <= threshold <= 1.0):
+        raise ValueError("damage_threshold_fraction must lie in [0, 1]")
+
+    finite = np.isfinite(updated) & np.isfinite(previous)
+    depth_fraction = (nominal - updated) / nominal
+    damage = mask & finite & (depth_fraction >= threshold)
+    if not np.any(damage):
+        return 0.0
+    return float(np.mean(np.abs(updated[damage] - previous[damage])) / nominal)
