@@ -61,6 +61,12 @@ class BenchmarkCase:
     harbut_frequency: float = 50e3
     fwi_frequencies: tuple[float, ...] = (35e3, 46e3, 60e3)
 
+    # Broadband phase-slope band used to estimate the relative group delay for
+    # the ray/TFT initial reconstruction.  Native FFT bins in this interval are
+    # used; the band sits comfortably inside the main lobe of the 5-cycle
+    # 50 kHz Hann toneburst.
+    group_delay_band: tuple[float, float] = (40e3, 60e3)
+
     @property
     def processing_frequencies(self) -> tuple[float, ...]:
         """All exact Fourier components needed by either inversion."""
@@ -88,6 +94,11 @@ class BenchmarkCase:
             raise ValueError("transducer ring must lie inside the non-SRM region")
         if self.n_transducers < 4:
             raise ValueError("n_transducers must be at least 4")
+        f_lo, f_hi = self.group_delay_band
+        if not (0.0 < f_lo < self.harbut_frequency < f_hi):
+            raise ValueError(
+                "group_delay_band must be positive and bracket harbut_frequency"
+            )
 
 
 DEFAULT_CASE = BenchmarkCase()

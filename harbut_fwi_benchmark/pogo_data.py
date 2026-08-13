@@ -6,7 +6,7 @@ import re
 
 import numpy as np
 
-from .spectra import exact_frequency_components
+from .spectra import exact_frequency_components, fft_frequency_band_components
 
 
 @dataclass(frozen=True)
@@ -64,6 +64,15 @@ def find_history_files(run_dir: str | Path, stem: str, n_local_shots: int) -> li
     )
 
 
+def _load_acquisition(acquisition_file: str | Path):
+    acq = np.load(acquisition_file, allow_pickle=False)
+    source_indices = np.asarray(acq["source_indices"], dtype=np.int64)
+    receiver_indices = np.asarray(acq["receiver_indices"], dtype=np.int64)
+    array_xy = np.asarray(acq["array_xy"], dtype=float)
+    measurement_set = str(acq["measurement_set"])
+    return source_indices, receiver_indices, array_xy, measurement_set
+
+
 def load_frequency_data(
     run_dir: str | Path,
     stem: str,
@@ -83,11 +92,7 @@ def load_frequency_data(
     array_xy:
         Exact global transducer positions.
     """
-    acq = np.load(acquisition_file, allow_pickle=False)
-    source_indices = np.asarray(acq["source_indices"], dtype=np.int64)
-    receiver_indices = np.asarray(acq["receiver_indices"], dtype=np.int64)
-    array_xy = np.asarray(acq["array_xy"], dtype=float)
-    measurement_set = str(acq["measurement_set"])
+    source_indices, receiver_indices, array_xy, measurement_set = _load_acquisition(acquisition_file)
     frequencies = np.atleast_1d(np.asarray(frequencies, dtype=float))
     paths = find_history_files(run_dir, stem, len(source_indices))
 
@@ -106,3 +111,57 @@ def load_frequency_data(
             shot.traces, shot.time, frequencies, sign=fourier_sign,
         )
     return output, source_indices, array_xy
+
+
+def load_frequency_band_data(
+    run_dir: str | Path,
+    stem: str,
+    acquisition_file: str | Path,
+    frequency_bounds: tuple[float, float],
+    *,
+    fourier_sign: int = -1,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Stream Pogo shots into native-FFT spectra over a frequency band.
+
+    Returns
+    -------
+    frequencies:
+        Native FFT frequencies inside ``frequency_bounds``.
+    frequency_data:
+        Complex array ``(n_frequencies, n_receivers, n_selected_sources)``.
+    source_indices:
+        Global transducer index corresponding to each source column.
+    array_xy:
+        Exact global transducer positions.
+    """
+    source_indices, receiver_indices, array_xy, measurement_set = _load_acquisition(acquisition_file)
+    paths = find_history_files(run_dir, stem, len(source_indices))
+
+    output = None
+    band_frequencies = None
+    reference_time = None
+    for local_source, path in enumerate(paths):
+        shot = load_shot_history(path, measurement_set, expected_receivers=len(receiver_indices))
+        if reference_time is None:
+            reference_time = shot.time
+        elif not np.allclose(shot.time, reference_time, rtol=0.0, atol=1e-14):
+            raise ValueError(f"inconsistent time axis in {path}")
+
+        shot_frequencies, shot_band = fft_frequency_band_components(
+            shot.traces,
+            shot.time,
+            frequency_bounds,
+            sign=fourier_sign,
+        )
+        if band_frequencies is None:
+            band_frequencies = shot_frequencies
+            output = np.empty(
+                (len(band_frequencies), len(receiver_indices), len(source_indices)),
+                dtype=np.complex128,
+            )
+        elif not np.array_equal(shot_frequencies, band_frequencies):
+            raise ValueError(f"inconsistent FFT frequency axis in {path}")
+        output[:, :, local_source] = shot_band
+
+    assert band_frequencies is not None and output is not None
+    return band_frequencies, output, source_indices, array_xy

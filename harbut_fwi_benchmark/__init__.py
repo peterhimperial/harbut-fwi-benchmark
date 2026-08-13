@@ -7,7 +7,13 @@ from .axisymmetry import (
     expand_circulant_profile,
     reciprocity_relative_error,
 )
-from .spectra import exact_frequency_components, best_complex_scale, phase_delay_from_reference
+from .spectra import (
+    exact_frequency_components,
+    fft_frequency_band_components,
+    best_complex_scale,
+    phase_delay_from_reference,
+    group_delay_from_reference,
+)
 
 __all__ = [
     "BenchmarkCase",
@@ -19,6 +25,8 @@ __all__ = [
     "expand_circulant_profile",
     "reciprocity_relative_error",
     "exact_frequency_components",
+    "fft_frequency_band_components",
     "best_complex_scale",
     "phase_delay_from_reference",
+    "group_delay_from_reference",
 ]
