@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-"""Calibrate the FE data to the acoustic solver and run a short 35 kHz FWI check.
+"""Run the 2 mm production-grid 35 kHz acoustic-FWI checkpoint.
 
-This is deliberately a development/validation run, not the production benchmark.
-It uses the complete 256 x 256 acquisition, verifies homogeneous FE -> acoustic
-complex calibration at all three FWI frequencies, then runs two iterations at
-35 kHz from the homogeneous A0 phase velocity.  Once this behaves correctly the
-same application layer will be used for 35 -> 46 -> 60 kHz continuation on the
-production grid.
+This is the last isolated low-frequency check before the full 35 -> 46 -> 60 kHz
+continuation.  It uses the complete 256 x 256 acquisition, Rao source-receiver-wise
+homogeneous FE-to-acoustic calibration, a 2 mm / 1100 mm physical FD grid, and
+five 35 kHz iterations from the homogeneous A0 phase velocity.
 """
 
 from pathlib import Path
@@ -33,19 +31,19 @@ from harbut_fwi_benchmark.harbut_data import complex_relative_rms, near_pair_tap
 RUN_MODE = "axisymmetric"
 DATA_ROOT = Path("data/processed")
 PROCESSED_FILE = DATA_ROOT / f"a0_50k_{RUN_MODE}_processed.npz"
-OUTPUT_FILE = DATA_ROOT / f"a0_50k_{RUN_MODE}_fwi_35k_development.npz"
-CALIBRATION_PLOT_FILE = DATA_ROOT / "plots" / f"a0_50k_{RUN_MODE}_fwi_calibration.png"
-FWI_PLOT_FILE = DATA_ROOT / "plots" / f"a0_50k_{RUN_MODE}_fwi_35k_development.png"
+OUTPUT_FILE = DATA_ROOT / f"a0_50k_{RUN_MODE}_fwi_35k_2mm_check.npz"
+CALIBRATION_PLOT_FILE = DATA_ROOT / "plots" / f"a0_50k_{RUN_MODE}_fwi_calibration_2mm.png"
+FWI_PLOT_FILE = DATA_ROOT / "plots" / f"a0_50k_{RUN_MODE}_fwi_35k_2mm_check.png"
+FWI_PROFILE_PLOT_FILE = DATA_ROOT / "plots" / f"a0_50k_{RUN_MODE}_fwi_35k_2mm_profile.png"
 
-# Keep the 4 mm grid for this calibration/optimiser diagnostic only.  The five-point
-# acoustic operator has visible phase dispersion at this spacing; Rao-style
-# source--receiver-wise homogeneous calibration should remove that baseline mismatch.
-# The production FWI run will use the 2 mm grid after this isolated check passes.
-GRID_SPACING = 4e-3
-GRID_POINTS = 201  # physical grid: -400 ... +400 mm; PML is added outside it
+# Production spatial discretisation.  The 551 x 551 physical grid gives the same
+# 1100 mm domain and 2 mm spacing used in Rao's Chapter-3 calculations, while
+# retaining the benchmark's denser 400 mm-radius / 256-position acquisition.
+GRID_SPACING = 2e-3
+GRID_POINTS = 551  # physical grid: -550 ... +550 mm; PML is added outside it
 PML_CELLS = 20
 BATCH_SIZE = 16
-DEVELOPMENT_ITERATIONS = 2
+DEVELOPMENT_ITERATIONS = 5
 
 # The data taper is identical to the one used for HARBUT: self/very-near pairs
 # are not meaningful for the point-source equivalent-acoustic model.
@@ -161,7 +159,7 @@ def _plot_fwi(
         thickness.T*1e3, origin="lower", extent=extent, aspect="equal",
         vmin=4.5, vmax=10.0,
     )
-    axes[0, 1].set_title(f"35 kHz acoustic FWI ({DEVELOPMENT_ITERATIONS} iterations)")
+    axes[0, 1].set_title(f"35 kHz acoustic FWI, 2 mm ({DEVELOPMENT_ITERATIONS} iterations)")
     fig.colorbar(im, ax=axes[0, 1], label="thickness (mm)")
 
     im = axes[1, 0].imshow(
@@ -181,6 +179,30 @@ def _plot_fwi(
         ax.set_xlabel("x (mm)")
         ax.set_ylabel("y (mm)")
 
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(output_path, dpi=180)
+    plt.close(fig)
+
+
+def _plot_radial_profile(
+    gx: np.ndarray,
+    gy: np.ndarray,
+    true_thickness: np.ndarray,
+    thickness: np.ndarray,
+    output_path: Path,
+) -> None:
+    iy0 = int(np.argmin(np.abs(gy)))
+    radial = gx >= 0.0
+
+    fig, ax = plt.subplots(figsize=(8, 5), constrained_layout=True)
+    ax.plot(gx[radial] * 1e3, true_thickness[radial, iy0] * 1e3, label="true")
+    ax.plot(gx[radial] * 1e3, thickness[radial, iy0] * 1e3, label="FWI, 35 kHz")
+    ax.set_xlim(0.0, DEFAULT_CASE.array_radius * 1e3)
+    ax.set_ylim(MINIMUM_THICKNESS * 1e3, DEFAULT_CASE.thickness * 1e3 + 0.15)
+    ax.set_xlabel("radius (mm)")
+    ax.set_ylabel("remaining thickness (mm)")
+    ax.set_title("35 kHz acoustic-FWI radial thickness profile")
+    ax.legend()
     output_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(output_path, dpi=180)
     plt.close(fig)
@@ -207,8 +229,8 @@ def main() -> None:
         pml_cells=PML_CELLS,
         batch_size=BATCH_SIZE,
     )
-    # The physical grid is exactly the 800 mm array diameter; PML lies outside.
-    # Keep only a two-cell source-ring guard fixed, not an object-scale mask.
+    # The FD domain extends well beyond the 400 mm source ring.  Only a two-cell
+    # guard immediately inside that ring is fixed; no object-sized support is imposed.
     grid = Grid2D.from_config(config)
     gx = grid.x
     gy = grid.y
@@ -225,8 +247,9 @@ def main() -> None:
     calibration_mask = weights > 0.0
 
     print(
-        f"Acoustic-FWI development grid: {GRID_POINTS} x {GRID_POINTS}, "
-        f"dx={GRID_SPACING*1e3:.1f} mm, PML={PML_CELLS} cells"
+        f"Acoustic-FWI 2 mm checkpoint grid: {GRID_POINTS} x {GRID_POINTS}, "
+        f"dx={GRID_SPACING*1e3:.1f} mm, physical extent={gx[0]*1e3:.0f} to {gx[-1]*1e3:.0f} mm, "
+        f"PML={PML_CELLS} cells"
     )
     print(
         f"Full 256 x 256 acquisition; inversion free to r={inversion_radius*1e3:.1f} mm "
@@ -303,9 +326,9 @@ def main() -> None:
     _plot_calibration(calibration_results, CALIBRATION_PLOT_FILE)
     print(f"Saved {CALIBRATION_PLOT_FILE}")
 
-    # First inversion check: low frequency, homogeneous initial model, exactly as
-    # the production continuation will start.  Keep it to two iterations until
-    # the objective and image have been inspected.
+    # Production-grid low-frequency checkpoint: homogeneous start and five
+    # iterations.  If this remains well behaved the next script will continue
+    # 20 iterations/frequency through 35 -> 46 -> 60 kHz.
     frequency = float(fwi_frequencies[0])
     thickness_curve, phase_curve = _dispersion_lookup(frequency)
     cp0 = float(phase_curve[-1])
@@ -345,7 +368,7 @@ def main() -> None:
     rmse = np.sqrt(np.mean((thickness[analysis_mask] - true_thickness[analysis_mask])**2))
     objectives = result.objective_history()
 
-    print(f"35 kHz development inversion wall time: {inversion_seconds:.2f} s")
+    print(f"35 kHz 2 mm checkpoint inversion wall time: {inversion_seconds:.2f} s")
     if objectives.size:
         print(
             f"35 kHz objective after iterations: "
@@ -382,6 +405,8 @@ def main() -> None:
 
     _plot_fwi(gx, gy, true_thickness, thickness, velocity, cp0, objectives, FWI_PLOT_FILE)
     print(f"Saved {FWI_PLOT_FILE}")
+    _plot_radial_profile(gx, gy, true_thickness, thickness, FWI_PROFILE_PLOT_FILE)
+    print(f"Saved {FWI_PROFILE_PLOT_FILE}")
 
 
 if __name__ == "__main__":
