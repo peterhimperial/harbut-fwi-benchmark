@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Run the first bent-ray TFT reconstruction for the processed FE data.
 
-This is deliberately a short development run.  It uses the relative group-delay
-matrix extracted from the defect/homogeneous Pogo spectra, reconstructs A0 group
-velocity, maps that explicitly to thickness, then maps the thickness to the
-50 kHz A0 phase velocity needed as a HARBUT background.
+This runs the reference bent-ray TFT background used before HARBUT.  It uses
+the relative group-delay matrix extracted from the defect/homogeneous Pogo
+spectra, reconstructs A0 group velocity, maps that explicitly to thickness,
+then maps the thickness to the 50 kHz A0 phase velocity needed as a HARBUT
+background.
 """
 
 from pathlib import Path
@@ -26,6 +27,7 @@ DATA_ROOT = Path("data/processed")
 INPUT_FILE = DATA_ROOT / f"a0_50k_{RUN_MODE}_processed.npz"
 OUTPUT_FILE = DATA_ROOT / f"a0_50k_{RUN_MODE}_tft.npz"
 PLOT_FILE = DATA_ROOT / "plots" / f"a0_50k_{RUN_MODE}_tft.png"
+PROFILE_PLOT_FILE = DATA_ROOT / "plots" / f"a0_50k_{RUN_MODE}_tft_radial_profile.png"
 
 # Coarse development grid.  tomography_grid() adds a 10% radial margin beyond
 # the array so the eikonal sources/receivers are not placed on the travel-time
@@ -33,10 +35,10 @@ PLOT_FILE = DATA_ROOT / "plots" / f"a0_50k_{RUN_MODE}_tft.png"
 # 2 mm without changing any data conventions.
 GRID_SPACING = 4e-3
 
-# Keep the first run short.  The maintained HARBUT example uses the same
-# gradient scale; iteration count/regularisation will be tuned only after the
-# data plumbing and physical mappings have been checked.
-N_ITERATIONS = 3
+# Use the established TFT iteration count from the maintained HARBUT cylinder
+# example.  This is intended to provide the low-spatial-frequency background,
+# not to resolve the 80 mm defect itself.
+N_ITERATIONS = 30
 GRADIENT_SCALE = 2.0
 TV_WEIGHT = 0.0
 FIRST_WEIGHT = 0.0
@@ -67,6 +69,27 @@ def _interpolate_dispersion_field(thickness, thickness_curve, velocity_curve):
             left=np.nan, right=np.nan,
         )
     return result
+
+
+def _radial_mean(radius, field, *, dr):
+    """Return annular means for an axisymmetric diagnostic profile."""
+    radius = np.asarray(radius, dtype=float)
+    field = np.asarray(field, dtype=float)
+    if radius.shape != field.shape:
+        raise ValueError("radius and field must have the same shape")
+    if not np.isfinite(dr) or dr <= 0.0:
+        raise ValueError("dr must be positive and finite")
+
+    finite = np.isfinite(field)
+    max_radius = float(np.max(radius[finite])) if np.any(finite) else 0.0
+    edges = np.arange(0.0, max_radius + 2.0*dr, dr)
+    centres = 0.5 * (edges[:-1] + edges[1:])
+    profile = np.full(centres.shape, np.nan, dtype=float)
+    for i in range(centres.size):
+        mask = finite & (radius >= edges[i]) & (radius < edges[i + 1])
+        if np.any(mask):
+            profile[i] = np.mean(field[mask])
+    return centres, profile
 
 def _plot_field(ax, gx, gy, field, title, label, *, vmin=None, vmax=None):
     image = ax.imshow(
@@ -274,6 +297,38 @@ def main() -> None:
     fig.savefig(PLOT_FILE, dpi=180)
     plt.close(fig)
     print(f"Saved {PLOT_FILE}")
+
+    radial_r, radial_thickness = _radial_mean(
+        radius, thickness, dr=GRID_SPACING
+    )
+    _, radial_true_thickness = _radial_mean(
+        radius, true_thickness, dr=GRID_SPACING
+    )
+    _, radial_group_velocity = _radial_mean(
+        radius, group_velocity - cg0, dr=GRID_SPACING
+    )
+
+    profile_figure, profile_axes = plt.subplots(
+        2, 1, figsize=(8, 7), constrained_layout=True
+    )
+    profile_axes[0].plot(radial_r*1e3, radial_true_thickness*1e3, label="true")
+    profile_axes[0].plot(radial_r*1e3, radial_thickness*1e3, label="TFT")
+    profile_axes[0].set_xlim(0.0, DEFAULT_CASE.array_radius*1e3)
+    profile_axes[0].set_xlabel("radius (mm)")
+    profile_axes[0].set_ylabel("remaining thickness (mm)")
+    profile_axes[0].set_title("Axisymmetric radial thickness profile")
+    profile_axes[0].legend()
+
+    profile_axes[1].plot(radial_r*1e3, radial_group_velocity)
+    profile_axes[1].axhline(0.0, linewidth=0.8)
+    profile_axes[1].set_xlim(0.0, DEFAULT_CASE.array_radius*1e3)
+    profile_axes[1].set_xlabel("radius (mm)")
+    profile_axes[1].set_ylabel("cg - cg0 (m/s)")
+    profile_axes[1].set_title("Axisymmetric radial group-velocity perturbation")
+
+    profile_figure.savefig(PROFILE_PLOT_FILE, dpi=180)
+    plt.close(profile_figure)
+    print(f"Saved {PROFILE_PLOT_FILE}")
 
 
 if __name__ == "__main__":
