@@ -1,6 +1,7 @@
 from dataclasses import replace
 
 import numpy as np
+import pytest
 
 from harbut_fwi_benchmark.case import DEFAULT_CASE, array_xy, source_indices_for_mode, thickness_map
 
@@ -22,3 +23,24 @@ def test_run_modes():
     assert source_indices_for_mode("axisymmetric").tolist() == [0]
     assert len(source_indices_for_mode("axisymmetry_check")) == 8
     assert len(source_indices_for_mode("full")) == DEFAULT_CASE.n_transducers
+
+
+def test_tomography_grid_is_x_y_symmetric_and_has_ray_tracing_margin():
+    from harbut_fwi_benchmark.case import tomography_grid
+
+    gx, gy = tomography_grid(DEFAULT_CASE, spacing=4e-3)
+    assert gx.shape == (221,)
+    assert gy.shape == (221,)
+    assert np.allclose(gx, gy)
+    assert np.isclose(gx[0], -1.1 * DEFAULT_CASE.array_radius)
+    assert np.isclose(gx[-1], 1.1 * DEFAULT_CASE.array_radius)
+    assert gx[0] < -DEFAULT_CASE.array_radius
+    assert gx[-1] > DEFAULT_CASE.array_radius
+    assert np.allclose(np.diff(gx), 4e-3)
+
+
+def test_tomography_grid_rejects_extent_inside_array():
+    from harbut_fwi_benchmark.case import tomography_grid
+
+    with pytest.raises(ValueError):
+        tomography_grid(DEFAULT_CASE, spacing=4e-3, extent=0.3)

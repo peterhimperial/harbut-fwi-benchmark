@@ -176,3 +176,31 @@ def source_indices_for_mode(
         inds = np.floor(np.arange(n_check_sources) * n / n_check_sources).astype(np.int64)
         return np.unique(inds)
     raise ValueError(f"unknown run mode {mode!r}")
+
+
+def tomography_grid(
+    case: BenchmarkCase = DEFAULT_CASE,
+    *,
+    spacing: float = 4e-3,
+    extent: float | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Uniform square grid for TFT/HARBUT development runs.
+
+    ``extent`` is the positive coordinate limit.  By default the grid extends
+    10% beyond the transducer radius, keeping sources and receivers away from
+    the eikonal/ray-tracing boundary.  The returned x/y vectors use the same
+    spacing and include both end points.
+    """
+    spacing = float(spacing)
+    if not np.isfinite(spacing) or spacing <= 0.0:
+        raise ValueError("spacing must be positive and finite")
+    if extent is None:
+        extent = 1.1 * case.array_radius
+    extent = float(extent)
+    if not np.isfinite(extent) or extent < case.array_radius:
+        raise ValueError("extent must be finite and at least the array radius")
+    n_intervals = int(round(2.0 * extent / spacing))
+    if not np.isclose(n_intervals * spacing, 2.0 * extent, rtol=0.0, atol=1e-12):
+        raise ValueError("2*extent must be an integer multiple of spacing")
+    grid = np.linspace(-extent, extent, n_intervals + 1)
+    return grid, grid.copy()
