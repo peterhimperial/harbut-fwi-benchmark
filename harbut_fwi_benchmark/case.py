@@ -1,0 +1,167 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+import numpy as np
+
+RunMode = Literal["axisymmetric", "axisymmetry_check", "full"]
+Variant = Literal["homogeneous", "defect"]
+
+
+@dataclass(frozen=True)
+class BenchmarkCase:
+    """Single source of truth for the initial A0 benchmark case.
+
+    Spatial field arrays in this package use x first, y second: ``field[ix, iy]``.
+    Acquisition matrices use receiver first, source second.
+    """
+
+    # Plate / material
+    thickness: float = 10e-3
+    youngs_modulus: float = 210e9
+    poisson_ratio: float = 0.3125
+    density: float = 8000.0
+
+    # FE grid: 1170 x 1170 x 10 mm elements, 1 mm spacing.
+    nx: int = 1171
+    ny: int = 1171
+    nz: int = 11
+    dx: float = 1e-3
+    dy: float = 1e-3
+    dz: float = 1e-3
+
+    # Explicit dynamics
+    dt: float = 3e-8
+    nt: int = 59761
+
+    # Circular tomography array
+    array_radius: float = 400e-3
+    n_transducers: int = 256
+
+    # Time-domain excitation
+    excitation_frequency: float = 50e3
+    n_cycles: int = 5
+
+    # Axisymmetric Hann wall loss
+    defect_width: float = 80e-3
+    defect_depth: float = 4e-3
+
+    # Lateral SRM
+    srm_width: float = 60e-3
+    srm_material_levels: int = 60
+
+    # Measurement
+    meas_freq: int = 1
+    meas_start: int = 0
+    measurement_set: str = "A0_uz"
+
+    # Algorithm frequencies.  HARBUT uses the 50 kHz carrier; acoustic FWI
+    # follows the 35 -> 46 -> 60 kHz continuation used in the Rao comparison.
+    harbut_frequency: float = 50e3
+    fwi_frequencies: tuple[float, ...] = (35e3, 46e3, 60e3)
+
+    @property
+    def processing_frequencies(self) -> tuple[float, ...]:
+        """All exact Fourier components needed by either inversion."""
+        return tuple(sorted(set(self.fwi_frequencies + (self.harbut_frequency,))))
+
+    @property
+    def x(self) -> np.ndarray:
+        return (np.arange(self.nx) - 0.5 * (self.nx - 1)) * self.dx
+
+    @property
+    def y(self) -> np.ndarray:
+        return (np.arange(self.ny) - 0.5 * (self.ny - 1)) * self.dy
+
+    @property
+    def bounds(self) -> tuple[float, float, float, float]:
+        return self.x[0], self.x[-1], self.y[0], self.y[-1]
+
+    def validate(self) -> None:
+        if not np.isclose((self.nz - 1) * self.dz, self.thickness):
+            raise ValueError("(nz-1)*dz must equal the nominal plate thickness")
+        if not (0.0 < self.defect_depth < self.thickness):
+            raise ValueError("defect_depth must be between zero and nominal thickness")
+        xmin, xmax, ymin, ymax = self.bounds
+        if self.array_radius >= min(xmax - self.srm_width, ymax - self.srm_width):
+            raise ValueError("transducer ring must lie inside the non-SRM region")
+        if self.n_transducers < 4:
+            raise ValueError("n_transducers must be at least 4")
+
+
+DEFAULT_CASE = BenchmarkCase()
+
+
+def array_xy(case: BenchmarkCase = DEFAULT_CASE) -> np.ndarray:
+    theta = 2.0 * np.pi * np.arange(case.n_transducers) / case.n_transducers
+    return np.column_stack((
+        case.array_radius * np.cos(theta),
+        case.array_radius * np.sin(theta),
+    ))
+
+
+def remaining_thickness_xy(
+    x: np.ndarray,
+    y: np.ndarray,
+    case: BenchmarkCase = DEFAULT_CASE,
+    *,
+    variant: Variant = "defect",
+) -> np.ndarray:
+    """Remaining thickness evaluated at arbitrary matching x/y arrays."""
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    if x.shape != y.shape:
+        raise ValueError("x and y must have matching shapes")
+    if variant == "homogeneous":
+        return np.full(x.shape, case.thickness, dtype=float)
+    if variant != "defect":
+        raise ValueError(f"unknown variant {variant!r}")
+
+    r = np.hypot(x, y)
+    t = np.full(r.shape, case.thickness, dtype=float)
+    inside = r < case.defect_width / 2.0
+    t[inside] -= 0.5 * case.defect_depth * (
+        1.0 + np.cos(2.0 * np.pi * r[inside] / case.defect_width)
+    )
+    return t
+
+
+def thickness_map(
+    case: BenchmarkCase = DEFAULT_CASE,
+    *,
+    variant: Variant = "defect",
+) -> np.ndarray:
+    """Thickness map with shape ``(nx, ny)`` and x as the first dimension."""
+    xx, yy = np.meshgrid(case.x, case.y, indexing="ij")
+    return remaining_thickness_xy(xx, yy, case, variant=variant)
+
+
+def source_indices_for_mode(
+    mode: RunMode,
+    case: BenchmarkCase = DEFAULT_CASE,
+    *,
+    n_check_sources: int = 8,
+) -> np.ndarray:
+    """Global transducer indices to simulate for a run mode.
+
+    ``axisymmetric`` uses one shot.  Its receiver profile can be rotated into a
+    circulant acquisition matrix for fast end-to-end testing.
+
+    ``axisymmetry_check`` uses several uniformly spaced shots.  Because every
+    shot contains every receiver offset, these shots directly quantify the
+    departure of the Cartesian FE model from ideal rotational symmetry.
+    """
+    n = case.n_transducers
+    if mode == "axisymmetric":
+        return np.asarray([0], dtype=np.int64)
+    if mode == "full":
+        return np.arange(n, dtype=np.int64)
+    if mode == "axisymmetry_check":
+        if n_check_sources < 2 or n_check_sources > n:
+            raise ValueError("n_check_sources must lie between 2 and n_transducers")
+        # Integer arithmetic gives distinct, nearly uniform indices even if the
+        # requested count is not an exact divisor of n.
+        inds = np.floor(np.arange(n_check_sources) * n / n_check_sources).astype(np.int64)
+        return np.unique(inds)
+    raise ValueError(f"unknown run mode {mode!r}")

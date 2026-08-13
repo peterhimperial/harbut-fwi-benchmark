@@ -1,0 +1,14 @@
+data/pogo/*
+!data/pogo/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+
+*.pogo-inp
+*.pogo-block
+*.pogo-hist
+*.pogo-field
+
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
