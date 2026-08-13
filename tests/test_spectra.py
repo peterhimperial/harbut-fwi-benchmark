@@ -15,10 +15,26 @@ def test_exact_frequency_component_at_non_fft_api_frequency():
     # Exactly 37 cycles in one second; endpoint excluded.
     t = np.arange(0.0, 1.0, dt)
     phi = 0.43
-    x = np.cos(2 * np.pi * f * t + phi)
+    # Re{exp(i*phi) exp(-i*omega*t)} = cos(omega*t - phi).  The default
+    # extraction must therefore return the +phi phasor.
+    x = np.cos(2 * np.pi * f * t - phi)
     c = exact_frequency_components(x[None, :], t, [f])[0, 0]
     expected = 0.5 * np.exp(1j * phi)
     np.testing.assert_allclose(c, expected, rtol=2e-12, atol=2e-12)
+
+
+def test_default_native_bin_is_conjugate_fft():
+    dt = 1e-4
+    n = 2048
+    t = np.arange(n) * dt
+    k = 137
+    frequency = np.fft.rfftfreq(n, d=dt)[k]
+    rng = np.random.default_rng(12)
+    trace = rng.normal(size=n)
+
+    component = exact_frequency_components(trace[None, :], t, [frequency])[0, 0]
+    expected = dt * np.conj(np.fft.rfft(trace)[k])
+    np.testing.assert_allclose(component, expected, rtol=2e-12, atol=2e-12)
 
 
 def test_fft_band_matches_exact_dft_on_native_bins():
@@ -55,9 +71,9 @@ def test_group_delay_recovers_known_positive_time_shift():
     delay_true = 1.7e-6
     amplitude = np.exp(-((frequencies - 50e3) / 9e3) ** 2)
     reference = amplitude[:, None, None] * np.ones((1, 4, 4), dtype=complex)
-    # With exp(-i*omega*t), a positive additional time delay has negative
-    # spectral phase slope.
-    total = reference * np.exp(-2j * np.pi * frequencies[:, None, None] * delay_true)
+    # With the exp(i*k*x - i*omega*t) phasor convention, a positive additional
+    # travel time has positive spectral phase slope.
+    total = reference * np.exp(2j * np.pi * frequencies[:, None, None] * delay_true)
     delay, fit_rms = group_delay_from_reference(total, reference, frequencies)
     offdiag = ~np.eye(4, dtype=bool)
     np.testing.assert_allclose(delay[offdiag], delay_true, rtol=0, atol=2e-15)

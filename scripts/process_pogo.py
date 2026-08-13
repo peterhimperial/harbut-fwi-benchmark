@@ -13,10 +13,14 @@ from harbut_fwi_benchmark.axisymmetry import (
 )
 from harbut_fwi_benchmark.case import DEFAULT_CASE
 from harbut_fwi_benchmark.pogo_data import load_frequency_band_data, load_frequency_data
-from harbut_fwi_benchmark.spectra import group_delay_from_reference, phase_delay_from_reference
+from harbut_fwi_benchmark.spectra import (
+    PHASOR_FOURIER_SIGN,
+    group_delay_from_reference,
+    phase_delay_from_reference,
+)
 
 RUN_MODE = "axisymmetric"
-FOURIER_SIGN = -1
+FOURIER_SIGN = PHASOR_FOURIER_SIGN
 DATA_ROOT = Path("data/pogo")
 OUTPUT_ROOT = Path("data/processed")
 

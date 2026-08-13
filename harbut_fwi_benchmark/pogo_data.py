@@ -6,7 +6,7 @@ import re
 
 import numpy as np
 
-from .spectra import exact_frequency_components, fft_frequency_band_components
+from .spectra import PHASOR_FOURIER_SIGN, exact_frequency_components, fft_frequency_band_components
 
 
 @dataclass(frozen=True)
@@ -79,9 +79,13 @@ def load_frequency_data(
     acquisition_file: str | Path,
     frequencies: np.ndarray | tuple[float, ...] | list[float],
     *,
-    fourier_sign: int = -1,
+    fourier_sign: int = PHASOR_FOURIER_SIGN,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Stream Pogo shots into compact exact-frequency matrices.
+
+    By default the returned complex amplitudes use the benchmark phasor
+    convention ``exp(i*k*x - i*omega*t)``, equivalent to ``conj(FFT)`` for
+    real time histories.
 
     Returns
     -------
@@ -119,9 +123,13 @@ def load_frequency_band_data(
     acquisition_file: str | Path,
     frequency_bounds: tuple[float, float],
     *,
-    fourier_sign: int = -1,
+    fourier_sign: int = PHASOR_FOURIER_SIGN,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Stream Pogo shots into native-FFT spectra over a frequency band.
+
+    By default the returned complex amplitudes use the benchmark phasor
+    convention ``exp(i*k*x - i*omega*t)``, equivalent to ``conj(FFT)`` for
+    real time histories.
 
     Returns
     -------

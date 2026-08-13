@@ -3,6 +3,12 @@ from __future__ import annotations
 import numpy as np
 
 
+# Physical phasor convention used throughout the benchmark: exp(i*k*x - i*omega*t).
+# For real time histories this means frequency extraction is conj(FFT), i.e. the
+# temporal projection kernel is exp(+i*omega*t).
+PHASOR_FOURIER_SIGN = +1
+
+
 def _uniform_sample_dt(time: np.ndarray) -> float:
     time = np.asarray(time, dtype=float)
     if time.ndim != 1:
@@ -20,7 +26,7 @@ def exact_frequency_components(
     time: np.ndarray,
     frequencies: np.ndarray | tuple[float, ...] | list[float],
     *,
-    sign: int = -1,
+    sign: int = PHASOR_FOURIER_SIGN,
 ) -> np.ndarray:
     """Evaluate the discrete Fourier integral at arbitrary frequencies.
 
@@ -33,8 +39,11 @@ def exact_frequency_components(
     frequencies:
         Frequencies in Hz.  They need not coincide with FFT bins.
     sign:
-        ``-1`` gives the standard FFT convention exp(-i omega t); ``+1`` gives
-        the conjugate convention explicitly if required for a solver comparison.
+        Temporal Fourier sign.  The benchmark default is ``+1``, i.e.
+        ``exp(+i omega t)``, so a real trace is converted to the phasor used
+        with the physical convention ``exp(i k x - i omega t)``.  At native
+        FFT bins this is ``conj(fft(trace))``.  ``-1`` is retained only for
+        explicit convention comparisons.
 
     Returns
     -------
@@ -61,7 +70,7 @@ def fft_frequency_band_components(
     time: np.ndarray,
     frequency_bounds: tuple[float, float],
     *,
-    sign: int = -1,
+    sign: int = PHASOR_FOURIER_SIGN,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return native FFT bins inside a positive-frequency interval.
 
@@ -175,11 +184,13 @@ def group_delay_from_reference(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Estimate relative group delay from the phase slope of total/reference.
 
-    The frequency axis must be first.  For the package Fourier convention
-    ``exp(-i 2*pi*f*t)``, an additional positive travel time ``tau`` gives a
-    phase slope ``dphi/df = -2*pi*tau``; hence
+    The frequency axis must be first.  The benchmark uses the phasor convention
+    ``exp(i k x - i 2*pi*f*t)`` and therefore extracts spectra with the temporal
+    kernel ``exp(+i 2*pi*f*t)`` (equivalently ``conj(fft)`` for real traces).
+    An additional positive travel time ``tau`` then gives
+    ``dphi/df = +2*pi*tau``; hence
 
-        tau = -(1/(2*pi)) dphi/df.
+        tau = +(1/(2*pi)) dphi/df.
 
     A weighted straight-line fit is used for each source-receiver pair, with
     weights ``abs(total)*abs(reference)``.  The second return value is the
@@ -237,7 +248,7 @@ def group_delay_from_reference(
 
     slope = np.full(wsum.shape, np.nan, dtype=float)
     np.divide(numer, denom, out=slope, where=fit_valid)
-    delay = -slope / (2.0 * np.pi)
+    delay = slope / (2.0 * np.pi)
 
     residual = dphi - slope[None, :, :] * df
     residual_sq = (weights * residual * residual).sum(axis=0)
