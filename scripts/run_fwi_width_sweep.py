@@ -2,10 +2,10 @@
 """Run the production L-BFGS acoustic-FWI width sweep on the elastic Pogo cases.
 
 Every case starts from the homogeneous 35 kHz model and uses the same
-35 -> 46 -> 60 kHz continuation, calibration, masks and optimiser settings.
-A frequency is treated as practically converged only when the robust L-BFGS
-line search (including its steepest-descent fallback) can no longer reduce the
-objective.  A generous iteration cap is retained as a safety limit and is
+35 -> 60 kHz continuation, calibration, masks and optimiser settings.
+Stages stop when the relative velocity update is small after a minimum number
+of iterations, or when the robust L-BFGS line search cannot reduce the
+objective. A generous iteration cap is retained as a safety limit and is
 reported explicitly rather than silently labelled convergence.
 """
 
@@ -27,14 +27,17 @@ import run_harbut_width_sweep as harbut_sweep
 
 
 WIDTHS_MM = (30, 40, 50, 60, 70, 80, 100, 120)
+VALIDATE_80_AGAINST_PROCESSED = True
 DEFECT_DEPTH = 4e-3
-FREQUENCIES = np.asarray(DEFAULT_CASE.fwi_frequencies, dtype=float)
-MAX_ITERATIONS = {35e3: 30, 46e3: 30, 60e3: 40}
+FREQUENCIES = np.asarray((35e3, 60e3), dtype=float)
+MAX_ITERATIONS = {35e3: 30, 60e3: 60}
 
 LBFGS_HISTORY_SIZE = 8
 LINE_SEARCH_BACKTRACKS = 16
 LINE_SEARCH_MIN_ALPHA = 1.0e-4
 MAX_VELOCITY_STEP_FRACTION = 0.03
+MINIMUM_ITERATIONS = 8
+CONVERGENCE_RELATIVE_VELOCITY = 1.0e-6
 
 OUTPUT_ROOT = Path("data/processed/resolution/fwi_lbfgs")
 PLOT_ROOT = Path("data/processed/plots")
@@ -71,6 +74,8 @@ def _production_config(frequency: float):
             line_search_backtracks=LINE_SEARCH_BACKTRACKS,
             line_search_min_alpha=LINE_SEARCH_MIN_ALPHA,
             max_velocity_step_fraction=MAX_VELOCITY_STEP_FRACTION,
+            minimum_iterations=MINIMUM_ITERATIONS,
+            convergence_relative_velocity=CONVERGENCE_RELATIVE_VELOCITY,
         ),
         cp0,
         thickness_curve,
@@ -258,14 +263,11 @@ def _run_case(
         final_forward_evaluations=final_forward_evaluations,
         model_factorizations=model_factorizations,
         objective_35k=objective_histories[0],
-        objective_46k=objective_histories[1],
-        objective_60k=objective_histories[2],
+        objective_60k=objective_histories[1],
         alpha_35k=alpha_histories[0],
-        alpha_46k=alpha_histories[1],
-        alpha_60k=alpha_histories[2],
+        alpha_60k=alpha_histories[1],
         relative_change_35k=relative_change_histories[0],
-        relative_change_46k=relative_change_histories[1],
-        relative_change_60k=relative_change_histories[2],
+        relative_change_60k=relative_change_histories[1],
         calibration_factor=calibration_q,
         calibration_valid=calibration_valid,
     )
@@ -348,13 +350,17 @@ def main() -> None:
     PLOT_ROOT.mkdir(parents=True, exist_ok=True)
 
     checkpoint = np.load(production.CHECKPOINT_FILE, allow_pickle=False)
-    calibration_q = np.asarray(checkpoint["calibration_factor"], dtype=np.complex128)
-    calibration_valid = np.asarray(checkpoint["calibration_valid"], dtype=bool)
+    calibration_q_all = np.asarray(checkpoint["calibration_factor"], dtype=np.complex128)
+    calibration_valid_all = np.asarray(checkpoint["calibration_valid"], dtype=bool)
     calibration_frequencies = np.asarray(
         checkpoint["calibration_frequencies_hz"], dtype=float
     )
-    if not np.allclose(calibration_frequencies, FREQUENCIES, rtol=0.0, atol=1e-9):
-        raise ValueError("checkpoint calibration frequencies do not match FWI sweep")
+    calibration_indices = [
+        production._frequency_index(calibration_frequencies, float(f))
+        for f in FREQUENCIES
+    ]
+    calibration_q = calibration_q_all[calibration_indices]
+    calibration_valid = calibration_valid_all[calibration_indices]
 
     processed = np.load(production.PROCESSED_FILE, allow_pickle=False)
     reference_array_xy = np.asarray(processed["array_xy"], dtype=float)
@@ -396,7 +402,7 @@ def main() -> None:
         defect, array_xy = _load_case_frequency_data(width_mm)
         if not np.allclose(array_xy, reference_array_xy, rtol=0.0, atol=0.0):
             raise ValueError(f"W={width_mm}: array coordinates differ from calibration")
-        if width_mm == 80:
+        if width_mm == 80 and VALIDATE_80_AGAINST_PROCESSED:
             # The 80 mm raw-history path must reproduce the already validated
             # processed matrices exactly.  This guards the Fourier sign, source
             # ordering and axisymmetric expansion used by the weekend sweep.

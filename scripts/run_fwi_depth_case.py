@@ -16,6 +16,7 @@ def main():
     depth_mm = p.parse_args().depth_mm
 
     sweep.WIDTHS_MM = (WIDTH_MM,)
+    sweep.VALIDATE_80_AGAINST_PROCESSED = False
     sweep.DEFECT_DEPTH = depth_mm * 1e-3
     sweep.harbut_sweep._case_paths = lambda width_mm: case_paths(depth_mm)
 
