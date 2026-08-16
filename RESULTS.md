@@ -4,7 +4,7 @@ Generated automatically from the frozen NPZ results, production logs and provena
 
 ## Provenance
 
-- Benchmark: `5227dbb0a6fe74f1c37c79edcae242f3ec961554`
+- Benchmark: `24f5541e2db80fc62d992fd7ab978ec702ef2255`
 - acoustic-fwi: `ebd579a702ee4571d1c04b8ba01dda8e9dc5ff1e`
 - harbut: `f304453322f9ce138d48306e7146814b9e64b521`
 - Timing machine: `workstation A`
