@@ -1,0 +1,21 @@
+Sun 16 Aug 10:49:24 BST 2026
+workstation A
+Linux workstation A 6.8.0-136-generic #136~22.04.1-Ubuntu SMP PREEMPT_DYNAMIC Fri Jul  3 16:29:11 UTC  x86_64 x86_64 x86_64 GNU/Linux
+CPU(s):                                  40
+On-line CPU(s) list:                     0-39
+Model name:                              Intel(R) Xeon(R) w7-3445
+Thread(s) per core:                      2
+Core(s) per socket:                      20
+Socket(s):                               1
+NUMA node0 CPU(s):                       0-39
+               total        used        free      shared  buff/cache   available
+Mem:           503Gi        58Gi       234Gi        45Mi       210Gi       440Gi
+Swap:           31Gi          0B        31Gi
+NVIDIA RTX 6000 Ada Generation, 580.173.02
+NVIDIA RTX 6000 Ada Generation, 580.173.02
+NVIDIA RTX 6000 Ada Generation, 580.173.02
+NVIDIA RTX 6000 Ada Generation, 580.173.02
+Python 3.10.12
+benchmark 5227dbb0a6fe74f1c37c79edcae242f3ec961554
+acoustic-fwi ebd579a702ee4571d1c04b8ba01dda8e9dc5ff1e
+harbut f304453322f9ce138d48306e7146814b9e64b521
