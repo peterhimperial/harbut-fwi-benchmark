@@ -16,6 +16,11 @@ import numpy as np
 import harbut
 from harbut import guided_wave as gw
 
+from harbut_fwi_benchmark.brt_background import (
+    DEFAULT_TAPER_END_FRACTION,
+    DEFAULT_TAPER_START_FRACTION,
+    condition_brt_background,
+)
 from harbut_fwi_benchmark.case import (
     DEFAULT_CASE,
     remaining_thickness_xy,
@@ -35,19 +40,29 @@ PROFILE_PLOT_FILE = DATA_ROOT / "plots" / f"a0_50k_{RUN_MODE}_tft_radial_profile
 # 2 mm without changing any data conventions.
 GRID_SPACING = 4e-3
 
-# Use the established TFT iteration count from the maintained HARBUT cylinder
-# example.  This is intended to provide the low-spatial-frequency background,
-# not to resolve the 80 mm defect itself.
-N_ITERATIONS = 30
+# Density-paper-era BRT settings from harbut.m.  The background is deliberately
+# smooth: ten iterations with first- and second-derivative regularisation scaled
+# by the RMS measured delay.
+N_ITERATIONS = 10
 GRADIENT_SCALE = 2.0
 TV_WEIGHT = 0.0
-FIRST_WEIGHT = 0.0
-SECOND_WEIGHT = 0.0
+FIRST_WEIGHT_RMS_SCALE = 1.8e-3
+SECOND_WEIGHT_RMS_SCALE = 1.8e-4
 
 # The true case spans 6--10 mm.  Give the inversion a little physical margin
 # while staying on a single A0 group-velocity branch.
 THICKNESS_BOUNDS = (5.5e-3, 10.5e-3)
 DISPERSION_LOOKUP_POINTS = 501
+
+# Historical density-paper BRT taper, scaled to the present array radius.
+# The background is left untouched over the central two-thirds of the aperture
+# and then returned smoothly to nominal thickness before the transducer ring.
+BRT_TAPER_START_FRACTION = DEFAULT_TAPER_START_FRACTION
+BRT_TAPER_END_FRACTION = DEFAULT_TAPER_END_FRACTION
+
+# Historical default is the 25% first-envelope crossing.  Set to "cog" for
+# the centre-of-gravity diagnostic without changing the processing stage.
+ARRIVAL_METHOD = "threshold"
 
 
 def _material_kwargs() -> dict[str, float]:
@@ -108,7 +123,13 @@ def _plot_field(ax, gx, gy, field, title, label, *, vmin=None, vmax=None):
 
 def main() -> None:
     data = np.load(INPUT_FILE, allow_pickle=False)
-    delay = np.asarray(data["harbut_group_delay_s"], dtype=float)
+    if ARRIVAL_METHOD == "threshold":
+        delay = np.asarray(data["brt_delay_s"], dtype=float)
+    elif ARRIVAL_METHOD == "cog":
+        delay = np.asarray(data["brt_cog_delay_s"], dtype=float)
+    else:
+        raise ValueError(f"unknown ARRIVAL_METHOD {ARRIVAL_METHOD!r}")
+    print(f"BRT arrival estimator: {ARRIVAL_METHOD}")
     array_xy = np.asarray(data["array_xy"], dtype=float)
 
     expected_shape = (DEFAULT_CASE.n_transducers, DEFAULT_CASE.n_transducers)
@@ -137,9 +158,16 @@ def main() -> None:
         f"TFT grid: {gx.size} x {gy.size}, dx={GRID_SPACING*1e3:.1f} mm, "
         f"transducer boundary margin={boundary_margin*1e3:.1f} mm"
     )
-    print(f"Running {N_ITERATIONS} TFT iterations ...")
+    finite_delay = delay[np.isfinite(delay)]
+    delay_rms = float(np.sqrt(np.mean(finite_delay**2)))
+    first_weight = FIRST_WEIGHT_RMS_SCALE * delay_rms
+    second_weight = SECOND_WEIGHT_RMS_SCALE * delay_rms
+    print(
+        f"Running {N_ITERATIONS} TFT iterations; delay RMS={delay_rms*1e6:.3f} us; "
+        f"first={first_weight:.3e}, second={second_weight:.3e}"
+    )
 
-    group_velocity = harbut.tft_reconstruct(
+    raw_group_velocity = harbut.tft_reconstruct(
         delay,
         cg0,
         array_xy,
@@ -149,10 +177,10 @@ def main() -> None:
         n_iterations=N_ITERATIONS,
         gradient_scale=GRADIENT_SCALE,
         tv_weight=TV_WEIGHT,
-        first_weight=FIRST_WEIGHT,
-        second_weight=SECOND_WEIGHT,
+        first_weight=first_weight,
+        second_weight=second_weight,
     )
-    group_velocity = np.asarray(group_velocity, dtype=float)
+    raw_group_velocity = np.asarray(raw_group_velocity, dtype=float)
 
     # Build the fixed-frequency dispersion curve once.  gw.velocities() solves
     # the Rayleigh-Lamb root problem independently for every thickness value, so
@@ -167,56 +195,56 @@ def main() -> None:
     phase_curve = np.asarray(phase_curve, dtype=float)
     group_curve = np.asarray(group_curve, dtype=float)
 
-    # Diagnose the TFT result before mapping it through the bounded A0
-    # group-velocity/thickness branch.  The inverse mapping deliberately returns
-    # NaN for velocities outside the selected thickness interval.
+    # Diagnose the unconstrained TFT result, then condition the background in
+    # the same physical spirit as the historical HARBUT processing: clip to the
+    # selected A0 branch, map to thickness, cap fictitious thickening at the
+    # nominal plate thickness, and taper the perturbation back to nominal near
+    # the array.
     admissible_min = float(np.min(group_curve))
     admissible_max = float(np.max(group_curve))
-    finite_group = np.isfinite(group_velocity)
-    if not np.any(finite_group):
+    finite_raw = np.isfinite(raw_group_velocity)
+    if not np.any(finite_raw):
         raise RuntimeError("TFT returned no finite group-velocity pixels")
     print(
-        "TFT group-velocity range: "
-        f"{np.min(group_velocity[finite_group]):.3f} to "
-        f"{np.max(group_velocity[finite_group]):.3f} m/s"
+        "Raw TFT group-velocity range: "
+        f"{np.min(raw_group_velocity[finite_raw]):.3f} to "
+        f"{np.max(raw_group_velocity[finite_raw]):.3f} m/s"
     )
-    if not np.all(finite_group):
-        print(
-            "TFT non-finite group-velocity pixels: "
-            f"{(~finite_group).sum()}/{finite_group.size}"
-        )
-        if np.any(np.isinf(group_velocity)):
-            raise RuntimeError("TFT returned infinite group-velocity values")
     print(
         f"A0 group-velocity range for {THICKNESS_BOUNDS[0]*1e3:.1f}--"
         f"{THICKNESS_BOUNDS[1]*1e3:.1f} mm: "
         f"{admissible_min:.3f} to {admissible_max:.3f} m/s"
     )
-    outside = finite_group & (
-        (group_velocity < admissible_min) | (group_velocity > admissible_max)
-    )
-    print(
-        "TFT pixels outside thickness-mapping velocity range: "
-        f"{outside.sum()}/{outside.size} ({100*outside.mean():.2f}%)"
+
+    group_velocity, thickness, brt_taper, clipped = condition_brt_background(
+        raw_group_velocity,
+        gx,
+        gy,
+        thickness_curve=thickness_curve,
+        group_velocity_curve=group_curve,
+        nominal_thickness=DEFAULT_CASE.thickness,
+        array_radius=DEFAULT_CASE.array_radius,
+        taper_start_fraction=BRT_TAPER_START_FRACTION,
+        taper_end_fraction=BRT_TAPER_END_FRACTION,
     )
 
     xx, yy = np.meshgrid(gx, gy, indexing="ij")
     radius = np.hypot(xx, yy)
     interior = radius <= (DEFAULT_CASE.array_radius - GRID_SPACING)
-    outside_interior = outside & interior
+    clipped_interior = clipped & interior
     print(
-        "TFT interior pixels outside thickness-mapping range: "
-        f"{outside_interior.sum()}/{interior.sum()} "
-        f"({100*outside_interior.sum()/interior.sum():.2f}%)"
+        "Raw TFT pixels clipped to the A0 thickness branch: "
+        f"{clipped.sum()}/{clipped.size} ({100*clipped.mean():.2f}%); "
+        f"interior {clipped_interior.sum()}/{interior.sum()} "
+        f"({100*clipped_interior.sum()/interior.sum():.2f}%)"
+    )
+    print(
+        "BRT outer taper: "
+        f"{BRT_TAPER_START_FRACTION*DEFAULT_CASE.array_radius*1e3:.1f}--"
+        f"{BRT_TAPER_END_FRACTION*DEFAULT_CASE.array_radius*1e3:.1f} mm "
+        f"({BRT_TAPER_START_FRACTION:.3f}--{BRT_TAPER_END_FRACTION:.3f} R)"
     )
 
-    thickness = gw.thickness_from_group_velocity(
-        group_velocity,
-        frequency,
-        "A0",
-        THICKNESS_BOUNDS,
-        **material,
-    )
     finite = np.isfinite(thickness)
     if np.any(finite):
         print(
@@ -262,6 +290,7 @@ def main() -> None:
         OUTPUT_FILE,
         gx=gx,
         gy=gy,
+        raw_group_velocity=raw_group_velocity,
         group_velocity=group_velocity,
         thickness=thickness,
         phase_velocity=phase_velocity,
@@ -271,8 +300,16 @@ def main() -> None:
         nominal_group_velocity=np.asarray(cg0),
         nominal_phase_velocity=np.asarray(cp0),
         thickness_bounds_m=np.asarray(THICKNESS_BOUNDS),
+        brt_taper=brt_taper,
+        brt_clipped_mask=clipped,
+        brt_taper_start_fraction=np.asarray(BRT_TAPER_START_FRACTION),
+        brt_taper_end_fraction=np.asarray(BRT_TAPER_END_FRACTION),
+        arrival_method=np.asarray(ARRIVAL_METHOD),
+        delay_rms_s=np.asarray(delay_rms),
         n_iterations=np.asarray(N_ITERATIONS),
         gradient_scale=np.asarray(GRADIENT_SCALE),
+        first_weight=np.asarray(first_weight),
+        second_weight=np.asarray(second_weight),
     )
     print(f"Saved {OUTPUT_FILE}")
 

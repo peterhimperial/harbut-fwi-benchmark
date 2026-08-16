@@ -8,17 +8,18 @@ run.  The homogeneous Pogo history is reused for every case.
 
 For each width this script:
 
-1. extracts the 60 kHz complex field and the 40--60 kHz phase-slope delay;
+1. extracts the 60 kHz complex field and a procHistTt-style 50 kHz arrival delay;
 2. expands the one-shot axisymmetric profile to the full 256 x 256 matrix;
-3. runs the standard 30-iteration TFT background at 50 kHz;
+3. runs the density-paper-style 10-iteration regularised TFT background at 50 kHz;
 4. maps that TFT thickness background to 60 kHz A0 phase velocity;
 5. calibrates the 60 kHz FE field to the homogeneous HARBUT Green field;
 6. runs eight iterative HARBUT stages at 60 kHz;
 7. writes per-case data plus resolution and radial-profile summary figures.
 
-The TFT background remains based on the broadband group-delay estimate around
-50 kHz.  Only its inferred thickness is carried to 60 kHz; the HARBUT waveform
-inversion itself uses the 60 kHz complex data throughout.
+The TFT background uses the density-paper-style dispersion-corrected arrival
+measurement from the existing 50 kHz Hann-pulse FE data.  Only its inferred
+thickness is carried to 60 kHz; the HARBUT waveform inversion itself uses the
+60 kHz complex data throughout.
 """
 
 from dataclasses import replace
@@ -33,6 +34,12 @@ from scipy.ndimage import gaussian_filter
 import harbut
 from harbut import guided_wave as gw
 
+from harbut_fwi_benchmark.arrival_times import dispersion_corrected_relative_arrival_times
+from harbut_fwi_benchmark.brt_background import (
+    DEFAULT_TAPER_END_FRACTION,
+    DEFAULT_TAPER_START_FRACTION,
+    condition_brt_background,
+)
 from harbut_fwi_benchmark.axisymmetry import axisymmetric_profile, expand_circulant_profile
 from harbut_fwi_benchmark.case import DEFAULT_CASE, remaining_thickness_xy, tomography_grid
 from harbut_fwi_benchmark.harbut_data import (
@@ -44,7 +51,7 @@ from harbut_fwi_benchmark.harbut_data import (
     pair_distances,
 )
 from harbut_fwi_benchmark.pogo_data import load_frequency_band_data, load_frequency_data
-from harbut_fwi_benchmark.spectra import PHASOR_FOURIER_SIGN, group_delay_from_reference
+from harbut_fwi_benchmark.spectra import PHASOR_FOURIER_SIGN
 
 # Widths already generated for the elastic resolution sweep.  The 80 mm case
 # is the original benchmark and therefore lives in a different input directory.
@@ -60,18 +67,21 @@ PROFILE_PLOT_FILE = PLOT_ROOT / "harbut60_width_sweep_profiles.png"
 # Headline comparison frequency.  The lower FWI frequencies are continuation
 # frequencies; 60 kHz sets the final spatial bandwidth for the controlled test.
 HARBUT_FREQUENCY = 60e3
-TFT_FREQUENCY = DEFAULT_CASE.harbut_frequency  # 50 kHz broadband background
-GROUP_DELAY_BAND = DEFAULT_CASE.group_delay_band
+TFT_FREQUENCY = DEFAULT_CASE.harbut_frequency  # 50 kHz low-frequency background
+BRT_RESYNTHESIS_BAND = DEFAULT_CASE.brt_resynthesis_band
+BRT_ARRIVAL_METHOD = "threshold"  # or "cog"
 
 # Established HARBUT settings from the validated 50 kHz workflow.
 TFT_GRID_SPACING = 4e-3
 TFT_GRID_EXTENT = 1.1 * DEFAULT_CASE.array_radius
-TFT_ITERATIONS = 30
+TFT_ITERATIONS = 10
 TFT_GRADIENT_SCALE = 2.0
 TFT_TV_WEIGHT = 0.0
-TFT_FIRST_WEIGHT = 0.0
-TFT_SECOND_WEIGHT = 0.0
+TFT_FIRST_WEIGHT_RMS_SCALE = 1.8e-3
+TFT_SECOND_WEIGHT_RMS_SCALE = 1.8e-4
 TFT_THICKNESS_BOUNDS = (5.5e-3, 10.5e-3)
+TFT_TAPER_START_FRACTION = DEFAULT_TAPER_START_FRACTION
+TFT_TAPER_END_FRACTION = DEFAULT_TAPER_END_FRACTION
 
 HARBUT_GRID_SPACING = 4e-3
 HARBUT_GRID_EXTENT = 1.2 * DEFAULT_CASE.array_radius
@@ -135,7 +145,7 @@ def _load_band(run_dir: Path, stem: str, acquisition_file: Path):
         run_dir,
         stem,
         acquisition_file,
-        GROUP_DELAY_BAND,
+        BRT_RESYNTHESIS_BAND,
         fourier_sign=PHASOR_FOURIER_SIGN,
     )
 
@@ -206,14 +216,20 @@ def _run_tft(group_delay: np.ndarray, array_xy: np.ndarray):
     gx, gy = tomography_grid(
         DEFAULT_CASE, spacing=TFT_GRID_SPACING, extent=TFT_GRID_EXTENT
     )
-    cp50, cg50 = gw.velocities(
+    _, cg50 = gw.velocities(
         TFT_FREQUENCY, DEFAULT_CASE.thickness, "A0", **_material_kwargs()
     )
-    cp50 = float(np.asarray(cp50))
     cg50 = float(np.asarray(cg50))
 
+    finite_delay = group_delay[np.isfinite(group_delay)]
+    if finite_delay.size == 0:
+        raise ValueError("TFT delay matrix contains no finite measurements")
+    delay_rms = float(np.sqrt(np.mean(finite_delay**2)))
+    first_weight = TFT_FIRST_WEIGHT_RMS_SCALE * delay_rms
+    second_weight = TFT_SECOND_WEIGHT_RMS_SCALE * delay_rms
+
     start = perf_counter()
-    group_velocity = np.asarray(
+    raw_group_velocity = np.asarray(
         harbut.tft_reconstruct(
             group_delay,
             cg50,
@@ -224,21 +240,34 @@ def _run_tft(group_delay: np.ndarray, array_xy: np.ndarray):
             n_iterations=TFT_ITERATIONS,
             gradient_scale=TFT_GRADIENT_SCALE,
             tv_weight=TFT_TV_WEIGHT,
-            first_weight=TFT_FIRST_WEIGHT,
-            second_weight=TFT_SECOND_WEIGHT,
+            first_weight=first_weight,
+            second_weight=second_weight,
         ),
         dtype=float,
     )
     elapsed = perf_counter() - start
 
-    thickness = gw.thickness_from_group_velocity(
-        group_velocity,
-        TFT_FREQUENCY,
-        "A0",
-        TFT_THICKNESS_BOUNDS,
-        **_material_kwargs(),
+    thickness_curve, _, group_curve = _dispersion_lookup(
+        TFT_FREQUENCY, TFT_THICKNESS_BOUNDS[0], TFT_THICKNESS_BOUNDS[1]
     )
-    thickness = np.asarray(thickness, dtype=float)
+    group_velocity, thickness, _, clipped = condition_brt_background(
+        raw_group_velocity,
+        gx,
+        gy,
+        thickness_curve=thickness_curve,
+        group_velocity_curve=group_curve,
+        nominal_thickness=DEFAULT_CASE.thickness,
+        array_radius=DEFAULT_CASE.array_radius,
+        taper_start_fraction=TFT_TAPER_START_FRACTION,
+        taper_end_fraction=TFT_TAPER_END_FRACTION,
+    )
+    print(
+        f"  TFT: delay RMS={delay_rms*1e6:.3f} us, "
+        f"first={first_weight:.3e}, second={second_weight:.3e}, "
+        f"clipped={clipped.sum()}/{clipped.size}, "
+        f"outer taper={TFT_TAPER_START_FRACTION:.3f}--"
+        f"{TFT_TAPER_END_FRACTION:.3f} R"
+    )
     return gx, gy, thickness, group_velocity, elapsed
 
 
@@ -259,9 +288,9 @@ def _run_harbut_case(
         defect_depth=DEFECT_DEPTH,
     )
 
-    # Low-spatial-frequency background from the same broadband phase-slope TFT
-    # used in the validated 50 kHz case.  Carry thickness, not phase velocity,
-    # into the 60 kHz HARBUT stage.
+    # Low-spatial-frequency background from the density-paper-style 50 kHz
+    # dispersion-corrected arrival-time TFT.  Carry thickness, not phase
+    # velocity, into the 60 kHz HARBUT stage.
     tft_gx, tft_gy, tft_thickness, tft_group_velocity, tft_time = _run_tft(
         group_delay, array_xy
     )
@@ -424,6 +453,14 @@ def _run_harbut_case(
         tft_gy=tft_gy,
         tft_thickness=tft_thickness,
         tft_group_velocity=tft_group_velocity,
+        tft_iterations=np.asarray(TFT_ITERATIONS),
+        tft_gradient_scale=np.asarray(TFT_GRADIENT_SCALE),
+        tft_first_weight_rms_scale=np.asarray(TFT_FIRST_WEIGHT_RMS_SCALE),
+        tft_second_weight_rms_scale=np.asarray(TFT_SECOND_WEIGHT_RMS_SCALE),
+        tft_taper_start_fraction=np.asarray(TFT_TAPER_START_FRACTION),
+        tft_taper_end_fraction=np.asarray(TFT_TAPER_END_FRACTION),
+        brt_arrival_method=np.asarray(BRT_ARRIVAL_METHOD),
+        brt_arrival_threshold=np.asarray(DEFAULT_CASE.brt_arrival_threshold),
         calibrated_homogeneous=calibrated_homogeneous,
         theoretical_incident=theoretical_incident,
         calibration_alpha=np.asarray(alpha),
@@ -470,6 +507,20 @@ def main() -> None:
         raise ValueError("homogeneous exact-frequency and band source selections differ")
     if not np.allclose(array_xy, band_xy, rtol=0.0, atol=0.0):
         raise ValueError("homogeneous exact-frequency and band coordinates differ")
+
+    phase_velocity_band = np.asarray([
+        float(np.asarray(gw.velocities(
+            frequency, DEFAULT_CASE.thickness, "A0", **_material_kwargs()
+        )[0]))
+        for frequency in band_f_h
+    ])
+    cp_brt = float(np.asarray(gw.velocities(
+        TFT_FREQUENCY, DEFAULT_CASE.thickness, "A0", **_material_kwargs()
+    )[0]))
+    brt_source_xy = array_xy[hom_band_sources]
+    brt_path_distance = np.linalg.norm(
+        array_xy[:, None, :] - brt_source_xy[None, :, :], axis=2
+    )
 
     cp0 = float(
         np.asarray(
@@ -544,26 +595,52 @@ def main() -> None:
         if not np.allclose(defect_band_xy, array_xy, rtol=0.0, atol=0.0):
             raise ValueError(f"W={width_mm}: band coordinates differ")
 
-        group_delay_raw, fit_rms_raw = group_delay_from_reference(
+        brt_delay_raw, cog_delay_raw = dispersion_corrected_relative_arrival_times(
             defect_band_raw,
             homogeneous_band_raw,
             band_f_h,
-            mask_diagonal=True,
+            brt_path_distance,
+            phase_velocity_band,
+            reference_phase_velocity=cp_brt,
+            sample_dt=DEFAULT_CASE.dt,
+            n_time_samples=DEFAULT_CASE.nt,
+            threshold=DEFAULT_CASE.brt_arrival_threshold,
         )
-        group_delay = _expand_axisymmetric(group_delay_raw, defect_sources)
-        fit_rms = _expand_axisymmetric(fit_rms_raw, defect_sources)
-        finite_fit = fit_rms[np.isfinite(fit_rms)]
-        if finite_fit.size:
+        for local_source, global_source in enumerate(defect_sources):
+            brt_delay_raw[global_source, local_source] = np.nan
+            cog_delay_raw[global_source, local_source] = np.nan
+
+        brt_delay = _expand_axisymmetric(brt_delay_raw, defect_sources)
+        cog_delay = _expand_axisymmetric(cog_delay_raw, defect_sources)
+        finite_brt = brt_delay[np.isfinite(brt_delay)]
+        finite_cog = cog_delay[np.isfinite(cog_delay)]
+        if finite_brt.size:
             print(
-                "  group-delay fit RMS: "
-                f"median={np.median(finite_fit):.3e} rad, "
-                f"max={np.max(finite_fit):.3e} rad"
+                f"  {100*DEFAULT_CASE.brt_arrival_threshold:.0f}% "
+                "dispersion-corrected arrival delay: "
+                f"min={finite_brt.min()*1e6:.2f}, "
+                f"median={np.median(finite_brt)*1e6:.2f}, "
+                f"max={finite_brt.max()*1e6:.2f} us"
             )
+        if finite_cog.size:
+            print(
+                "  CoG delay (diagnostic): "
+                f"min={finite_cog.min()*1e6:.2f}, "
+                f"median={np.median(finite_cog)*1e6:.2f}, "
+                f"max={finite_cog.max()*1e6:.2f} us"
+            )
+
+        if BRT_ARRIVAL_METHOD == "threshold":
+            tft_delay = brt_delay
+        elif BRT_ARRIVAL_METHOD == "cog":
+            tft_delay = cog_delay
+        else:
+            raise ValueError(f"unknown BRT_ARRIVAL_METHOD {BRT_ARRIVAL_METHOD!r}")
 
         result = _run_harbut_case(
             width_mm,
             defect,
-            group_delay,
+            tft_delay,
             array_xy,
             calibrated_homogeneous,
             theoretical_incident,

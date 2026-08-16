@@ -61,10 +61,16 @@ class BenchmarkCase:
     harbut_frequency: float = 50e3
     fwi_frequencies: tuple[float, ...] = (35e3, 46e3, 60e3)
 
-    # Broadband phase-slope band used to estimate the relative group delay for
-    # the ray/TFT initial reconstruction.  Native FFT bins in this interval are
-    # used; the band sits comfortably inside the main lobe of the 5-cycle
-    # 50 kHz Hann toneburst.
+    # BRT/TFT arrival-time extraction.  The present Pogo excitation is already
+    # a 5-cycle Hann pulse.  Following the density-paper-era processing, use a
+    # band around 50 kHz, remove homogeneous A0 dispersion, inverse transform
+    # defect and homogeneous spectra separately, then pick their relative arrival.
+    # ``brt_resynthesis_band`` retains its historical name for file compatibility.
+    brt_frequency: float = 50e3
+    brt_resynthesis_band: tuple[float, float] = (30e3, 70e3)
+    brt_arrival_threshold: float = 0.25
+
+    # Retain the former phase-slope estimate as a diagnostic only.
     group_delay_band: tuple[float, float] = (40e3, 60e3)
 
     @property
@@ -95,10 +101,17 @@ class BenchmarkCase:
         if self.n_transducers < 4:
             raise ValueError("n_transducers must be at least 4")
         f_lo, f_hi = self.group_delay_band
-        if not (0.0 < f_lo < self.harbut_frequency < f_hi):
+        if not (0.0 < f_lo < self.brt_frequency < f_hi):
             raise ValueError(
-                "group_delay_band must be positive and bracket harbut_frequency"
+                "group_delay_band must be positive and bracket brt_frequency"
             )
+        f_lo, f_hi = self.brt_resynthesis_band
+        if not (0.0 < f_lo < self.brt_frequency < f_hi):
+            raise ValueError(
+                "brt_resynthesis_band must be positive and bracket brt_frequency"
+            )
+        if not (0.0 < self.brt_arrival_threshold < 1.0):
+            raise ValueError("brt_arrival_threshold must lie strictly between zero and one")
 
 
 DEFAULT_CASE = BenchmarkCase()
