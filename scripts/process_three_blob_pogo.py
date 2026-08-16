@@ -20,7 +20,7 @@ OUTPUT_DIR = Path("data/processed/three_blob")
 OUTPUT_FILE = OUTPUT_DIR / f"{STEM}_processed.npz"
 
 FWI_FREQUENCIES = np.asarray((35e3, 60e3), dtype=float)
-GROUP_DELAY_BAND = tuple(DEFAULT_CASE.group_delay_band)
+BRT_BAND = tuple(DEFAULT_CASE.brt_resynthesis_band)
 
 
 def main():
@@ -68,14 +68,14 @@ def main():
 
     print(
         f"Extracting native FFT band "
-        f"{GROUP_DELAY_BAND[0]/1e3:.0f}-{GROUP_DELAY_BAND[1]/1e3:.0f} kHz ...",
+        f"{BRT_BAND[0]/1e3:.0f}-{BRT_BAND[1]/1e3:.0f} kHz ...",
         flush=True,
     )
     band_f, band, band_sources, band_xy = load_frequency_band_data(
         RUN_DIR,
         STEM,
         ACQUISITION_FILE,
-        GROUP_DELAY_BAND,
+        BRT_BAND,
         fourier_sign=PHASOR_FOURIER_SIGN,
     )
     band_f = np.asarray(band_f, dtype=float)

@@ -27,13 +27,15 @@ def main():
     plot_root = Path("data/processed/plots/depth") / f"d{depth_mm}"
     sweep.OUTPUT_ROOT = root
     if hasattr(sweep, "SUMMARY_FILE"):
-        sweep.SUMMARY_FILE = root / f"w080_d{depth_mm}_harbut60.npz"
+        sweep.SUMMARY_FILE = root / f"w080_d{depth_mm}_harbut60_summary.npz"
     if hasattr(sweep, "PLOT_ROOT"):
         sweep.PLOT_ROOT = plot_root
-    if hasattr(sweep, "PERFORMANCE_PLOT_FILE"):
-        sweep.PERFORMANCE_PLOT_FILE = plot_root / f"w080_d{depth_mm}_harbut60_performance.png"
+    if hasattr(sweep, "RESOLUTION_PLOT_FILE"):
+        sweep.RESOLUTION_PLOT_FILE = plot_root / f"w080_d{depth_mm}_harbut60_resolution.png"
     if hasattr(sweep, "PROFILE_PLOT_FILE"):
         sweep.PROFILE_PLOT_FILE = plot_root / f"w080_d{depth_mm}_harbut60_profile.png"
+    if hasattr(sweep, "ARRIVAL_PLOT_FILE"):
+        sweep.ARRIVAL_PLOT_FILE = plot_root / f"w080_d{depth_mm}_harbut60_arrivals.png"
 
     print(f"Depth study: W={WIDTH_MM} mm, D={depth_mm} mm")
     print(f"Input: {case_paths(depth_mm)[0]}")

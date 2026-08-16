@@ -14,7 +14,7 @@ For each width this script:
 4. maps that TFT thickness background to 60 kHz A0 phase velocity;
 5. calibrates the 60 kHz FE field to the homogeneous HARBUT Green field;
 6. runs eight iterative HARBUT stages at 60 kHz;
-7. writes per-case data plus resolution and radial-profile summary figures.
+7. writes per-case data plus arrival-time, resolution and radial-profile figures.
 
 The TFT background uses the density-paper-style dispersion-corrected arrival
 measurement from the existing 50 kHz Hann-pulse FE data.  Only its inferred
@@ -63,6 +63,7 @@ OUTPUT_ROOT = Path("data/processed/resolution/harbut60")
 SUMMARY_FILE = OUTPUT_ROOT / "harbut60_width_sweep.npz"
 RESOLUTION_PLOT_FILE = PLOT_ROOT / "harbut60_width_sweep_resolution.png"
 PROFILE_PLOT_FILE = PLOT_ROOT / "harbut60_width_sweep_profiles.png"
+ARRIVAL_PLOT_FILE = PLOT_ROOT / "harbut60_width_sweep_arrivals.png"
 
 # Headline comparison frequency.  The lower FWI frequencies are continuation
 # frequencies; 60 kHz sets the final spatial bandwidth for the controlled test.
@@ -94,6 +95,7 @@ SMOOTHING_SIGMA_WAVELENGTHS = 0.5
 MINIMUM_THICKNESS = 4.5e-3
 DAMAGE_THRESHOLD_FRACTION = 0.05
 DISPERSION_LOOKUP_POINTS = 1001
+STRAIGHT_RAY_LINE_SAMPLES = 2001
 
 NEAR_INNER_DISTANCE = 0.05 * DEFAULT_CASE.array_radius
 NEAR_OUTER_DISTANCE = 0.10 * DEFAULT_CASE.array_radius
@@ -212,6 +214,53 @@ def _radial_mean(gx: np.ndarray, gy: np.ndarray, field: np.ndarray, *, dr: float
     return centres, radial
 
 
+def _straight_ray_delay_matrix(case, array_xy: np.ndarray) -> np.ndarray:
+    """Straight-ray A0 group-delay reference for the known axisymmetric model."""
+    thickness_curve, _, group_curve = _dispersion_lookup(
+        TFT_FREQUENCY, TFT_THICKNESS_BOUNDS[0], TFT_THICKNESS_BOUNDS[1]
+    )
+    _, cg0 = gw.velocities(
+        TFT_FREQUENCY, DEFAULT_CASE.thickness, "A0", **_material_kwargs()
+    )
+    cg0 = float(np.asarray(cg0))
+
+    source = np.asarray(array_xy[0], dtype=float)
+    u = np.linspace(0.0, 1.0, STRAIGHT_RAY_LINE_SAMPLES)
+    profile = np.full(array_xy.shape[0], np.nan, dtype=float)
+    for receiver_index, receiver in enumerate(np.asarray(array_xy, dtype=float)):
+        length = float(np.linalg.norm(receiver - source))
+        if length == 0.0:
+            continue
+        xy = source[None, :] + u[:, None] * (receiver - source)[None, :]
+        thickness = remaining_thickness_xy(
+            xy[:, 0], xy[:, 1], case, variant="defect"
+        )
+        thickness = np.clip(
+            thickness, thickness_curve[0], thickness_curve[-1]
+        )
+        cg = np.interp(thickness, thickness_curve, group_curve)
+        profile[receiver_index] = np.trapezoid(
+            1.0 / cg - 1.0 / cg0, u * length
+        )
+
+    # The benchmark defects are axisymmetric, so the source-0 profile defines
+    # the complete receiver-by-source straight-ray reference matrix.
+    return expand_circulant_profile(profile)
+
+
+def _source0_half_profile(matrix: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Source-0 values from zero to diametric source-receiver separation."""
+    matrix = np.asarray(matrix, dtype=float)
+    if matrix.ndim != 2 or matrix.shape[0] != matrix.shape[1]:
+        raise ValueError("arrival-time matrix must be square")
+    n = matrix.shape[0]
+    if n % 2:
+        raise ValueError("arrival-time plot requires an even transducer count")
+    receiver_indices = np.arange(n // 2 + 1)
+    separation_deg = 360.0 * receiver_indices / n
+    return separation_deg, matrix[receiver_indices, 0]
+
+
 def _run_tft(group_delay: np.ndarray, array_xy: np.ndarray):
     gx, gy = tomography_grid(
         DEFAULT_CASE, spacing=TFT_GRID_SPACING, extent=TFT_GRID_EXTENT
@@ -281,6 +330,10 @@ def _run_harbut_case(
     alpha: complex,
     data_taper: np.ndarray,
     calibration_error: float,
+    *,
+    brt_threshold_delay: np.ndarray | None = None,
+    brt_cog_delay: np.ndarray | None = None,
+    brt_straight_ray_delay: np.ndarray | None = None,
 ):
     case = replace(
         DEFAULT_CASE,
@@ -432,9 +485,9 @@ def _run_harbut_case(
         (DEFAULT_CASE.thickness - reconstructed_centre) / DEFECT_DEPTH
     )
 
-    output_file = OUTPUT_ROOT / f"w{width_mm:03d}_d4_harbut60.npz"
-    np.savez_compressed(
-        output_file,
+    depth_tag = f"{DEFECT_DEPTH * 1e3:g}"
+    output_file = OUTPUT_ROOT / f"w{width_mm:03d}_d{depth_tag}_harbut60.npz"
+    save_data = dict(
         width_m=np.asarray(width_mm * 1e-3),
         defect_depth_m=np.asarray(DEFECT_DEPTH),
         frequency_hz=np.asarray(HARBUT_FREQUENCY),
@@ -453,6 +506,7 @@ def _run_harbut_case(
         tft_gy=tft_gy,
         tft_thickness=tft_thickness,
         tft_group_velocity=tft_group_velocity,
+        tft_delay_s=np.asarray(group_delay, dtype=float),
         tft_iterations=np.asarray(TFT_ITERATIONS),
         tft_gradient_scale=np.asarray(TFT_GRADIENT_SCALE),
         tft_first_weight_rms_scale=np.asarray(TFT_FIRST_WEIGHT_RMS_SCALE),
@@ -470,6 +524,17 @@ def _run_harbut_case(
         smoothing_sigma_m=np.asarray(sigma_m),
         smoothing_sigma_cells=np.asarray(sigma_cells),
     )
+    if brt_threshold_delay is not None:
+        save_data["brt_threshold_delay_s"] = np.asarray(
+            brt_threshold_delay, dtype=float
+        )
+    if brt_cog_delay is not None:
+        save_data["brt_cog_delay_s"] = np.asarray(brt_cog_delay, dtype=float)
+    if brt_straight_ray_delay is not None:
+        save_data["brt_straight_ray_delay_s"] = np.asarray(
+            brt_straight_ray_delay, dtype=float
+        )
+    np.savez_compressed(output_file, **save_data)
 
     return {
         "width_mm": float(width_mm),
@@ -486,6 +551,22 @@ def _run_harbut_case(
         "gy": gy,
         "true_thickness": true_thickness,
         "final_thickness": final,
+        "tft_delay_s": np.asarray(group_delay, dtype=float),
+        "brt_threshold_delay_s": (
+            None
+            if brt_threshold_delay is None
+            else np.asarray(brt_threshold_delay, dtype=float)
+        ),
+        "brt_cog_delay_s": (
+            None
+            if brt_cog_delay is None
+            else np.asarray(brt_cog_delay, dtype=float)
+        ),
+        "brt_straight_ray_delay_s": (
+            None
+            if brt_straight_ray_delay is None
+            else np.asarray(brt_straight_ray_delay, dtype=float)
+        ),
         "output_file": output_file,
     }
 
@@ -637,6 +718,13 @@ def main() -> None:
         else:
             raise ValueError(f"unknown BRT_ARRIVAL_METHOD {BRT_ARRIVAL_METHOD!r}")
 
+        case = replace(
+            DEFAULT_CASE,
+            defect_width=width_mm * 1e-3,
+            defect_depth=DEFECT_DEPTH,
+        )
+        straight_ray_delay = _straight_ray_delay_matrix(case, array_xy)
+
         result = _run_harbut_case(
             width_mm,
             defect,
@@ -647,6 +735,9 @@ def main() -> None:
             alpha,
             data_taper,
             calibration_error,
+            brt_threshold_delay=brt_delay,
+            brt_cog_delay=cog_delay,
+            brt_straight_ray_delay=straight_ray_delay,
         )
         results.append(result)
         print(
@@ -699,6 +790,41 @@ def main() -> None:
             f"{centre_error[i]*1e3:+16.3f}  "
             f"{100*depth_recovery[i]:8.1f}"
         )
+
+    fig, axes = plt.subplots(2, 1, figsize=(8.0, 7.5), constrained_layout=True, sharex=True)
+    for result in results:
+        separation_deg, measured = _source0_half_profile(
+            result["brt_threshold_delay_s"]
+        )
+        _, straight = _source0_half_profile(
+            result["brt_straight_ray_delay_s"]
+        )
+        line, = axes[0].plot(
+            separation_deg,
+            measured * 1e6,
+            label=f"{result['width_mm']:.0f} mm",
+        )
+        axes[1].plot(
+            separation_deg, straight * 1e6, color=line.get_color()
+        )
+
+    axes[0].axhline(0.0, linewidth=0.8, linestyle="--")
+    axes[0].set_ylabel("measured relative delay (us)")
+    axes[0].set_title(
+        f"{100*DEFAULT_CASE.brt_arrival_threshold:.0f}% dispersion-corrected "
+        "source-0 arrivals"
+    )
+    axes[0].legend(ncol=2, fontsize="small")
+    axes[0].grid(True, alpha=0.25)
+
+    axes[1].axhline(0.0, linewidth=0.8, linestyle="--")
+    axes[1].set_xlabel("source-receiver angular separation (deg)")
+    axes[1].set_ylabel("straight-ray reference (us)")
+    axes[1].set_title("Known-model straight-ray A0 group-delay reference")
+    axes[1].grid(True, alpha=0.25)
+    fig.savefig(ARRIVAL_PLOT_FILE, dpi=180)
+    plt.close(fig)
+    print(f"Saved {ARRIVAL_PLOT_FILE}")
 
     fig, axes = plt.subplots(2, 1, figsize=(7.5, 7.5), constrained_layout=True, sharex=True)
     axes[0].plot(widths_over_lambda, reconstructed_centre * 1e3, marker="o", label="HARBUT")

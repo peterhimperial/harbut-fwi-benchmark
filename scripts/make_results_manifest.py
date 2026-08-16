@@ -14,8 +14,8 @@ H_RES = ROOT / "data/processed/resolution/harbut60/harbut60_width_sweep.npz"
 F_RES = ROOT / "data/processed/resolution/fwi_lbfgs/fwi_width_sweep.npz"
 
 H_DEPTH = {
-    2: ROOT / "data/processed/depth/d2/harbut60/w080_d2_harbut60.npz",
-    6: ROOT / "data/processed/depth/d6/harbut60/w080_d6_harbut60.npz",
+    2: ROOT / "data/processed/depth/d2/harbut60/w080_d2_harbut60_summary.npz",
+    6: ROOT / "data/processed/depth/d6/harbut60/w080_d6_harbut60_summary.npz",
 }
 F_DEPTH = {
     2: ROOT / "data/processed/depth/d2/fwi_lbfgs/w080_d2_fwi_lbfgs.npz",
@@ -24,8 +24,8 @@ F_DEPTH = {
 
 H_THREE = (
     ROOT
-    / "data/processed/three_blob/harbut60_homogeneous_start"
-    / "three_blob_harbut60_homogeneous_start.npz"
+    / "data/processed/three_blob/harbut60"
+    / "three_blob_harbut60.npz"
 )
 F_THREE = (
     ROOT
@@ -248,7 +248,7 @@ def main():
             nominal_thickness - f_rec
         ) / depths
 
-        h_three_time = float(np.sum(h["wall_time_history_s"]))
+        h_three_time = float(np.sum(h["harbut_wall_time_history_s"]))
         f_three_time = float(np.sum(f["stage_wall_time_s"]))
 
         three_rows = []
