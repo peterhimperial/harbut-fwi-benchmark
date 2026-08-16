@@ -24,6 +24,7 @@ from harbut_fwi_benchmark.spectra import PHASOR_FOURIER_SIGN
 
 import run_fwi_continuation as production
 import run_harbut_width_sweep as harbut_sweep
+from harbut_fwi_benchmark.fwi_reporting import stage_converged
 
 
 WIDTHS_MM = (30, 40, 50, 60, 70, 80, 100, 120)
@@ -81,14 +82,6 @@ def _production_config(frequency: float):
         thickness_curve,
         phase_curve,
     )
-
-
-def _stage_converged(result, maximum_iterations: int) -> bool:
-    if not result.history:
-        return False
-    if result.history[-1].alpha == 0.0:
-        return True
-    return len(result.history) < maximum_iterations
 
 
 def _run_case(
@@ -192,7 +185,11 @@ def _run_case(
             np.sqrt(np.mean((thickness[analysis_mask] - true_thickness[analysis_mask]) ** 2))
             * 1e3
         )
-        converged = _stage_converged(result, maximum_iterations)
+        converged = stage_converged(
+            result,
+            minimum_iterations=MINIMUM_ITERATIONS,
+            convergence_relative_velocity=CONVERGENCE_RELATIVE_VELOCITY,
+        )
 
         stage_velocity.append(velocity)
         stage_thickness.append(thickness)
