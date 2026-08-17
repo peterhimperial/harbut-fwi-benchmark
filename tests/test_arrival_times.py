@@ -3,6 +3,8 @@ import numpy as np
 from harbut_fwi_benchmark.arrival_times import (
     hann_toneburst_phasor_spectrum,
     resynthesised_relative_arrival_times,
+    dispersion_corrected_relative_arrival_times,
+    dispersion_corrected_threshold_arrival_times,
 )
 
 
@@ -97,3 +99,76 @@ def test_resynthesis_accepts_pogo_float32_dt_frequency_grid():
 
     np.testing.assert_allclose(threshold_delay[0, 0], extra_delay, atol=2*actual_dt)
     np.testing.assert_allclose(cog_delay[0, 0], extra_delay, atol=6*actual_dt)
+
+
+
+def test_fast_dispersion_threshold_matches_full_ifft_reference():
+    dt = 1.0e-7
+    nt = 8192
+    df = 1.0 / (nt * dt)
+
+    bins = np.arange(
+        int(np.ceil(30e3 / df)),
+        int(np.floor(70e3 / df)) + 1,
+    )
+    frequencies = bins * df
+    omega = 2.0 * np.pi * frequencies
+
+    # Smooth finite-band packet with four different relative delays.
+    amplitude = np.exp(-0.5 * ((frequencies - 50e3) / 8e3) ** 2)
+
+    base_delay = 180e-6
+    extra_delay = np.asarray([
+        [4e-6, 12e-6],
+        [18e-6, 25e-6],
+    ])
+
+    reference = (
+        amplitude[:, None, None]
+        * np.exp(1j * omega[:, None, None] * base_delay)
+        * np.ones((1, 2, 2))
+    )
+    total = (
+        amplitude[:, None, None]
+        * np.exp(
+            1j
+            * omega[:, None, None]
+            * (base_delay + extra_delay[None, :, :])
+        )
+    )
+
+    distances = np.zeros((2, 2), dtype=float)
+    phase_velocity = np.full(frequencies.shape, 2000.0)
+
+    reference_delay, _ = dispersion_corrected_relative_arrival_times(
+        total,
+        reference,
+        frequencies,
+        distances,
+        phase_velocity,
+        reference_phase_velocity=2000.0,
+        sample_dt=dt,
+        n_time_samples=nt,
+        threshold=0.25,
+        batch_paths=4,
+    )
+
+    fast_delay = dispersion_corrected_threshold_arrival_times(
+        total,
+        reference,
+        frequencies,
+        distances,
+        phase_velocity,
+        reference_phase_velocity=2000.0,
+        sample_dt=dt,
+        n_time_samples=nt,
+        threshold=0.25,
+        batch_paths=4,
+    )
+
+    np.testing.assert_allclose(
+        fast_delay,
+        reference_delay,
+        rtol=0.0,
+        atol=1e-12,
+    )

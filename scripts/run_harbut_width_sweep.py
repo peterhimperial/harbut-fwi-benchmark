@@ -34,7 +34,7 @@ from scipy.ndimage import gaussian_filter
 import harbut
 from harbut import guided_wave as gw
 
-from harbut_fwi_benchmark.arrival_times import dispersion_corrected_relative_arrival_times
+from harbut_fwi_benchmark.arrival_times import dispersion_corrected_threshold_arrival_times
 from harbut_fwi_benchmark.brt_background import (
     DEFAULT_TAPER_END_FRACTION,
     DEFAULT_TAPER_START_FRACTION,
@@ -70,7 +70,7 @@ ARRIVAL_PLOT_FILE = PLOT_ROOT / "harbut60_width_sweep_arrivals.png"
 HARBUT_FREQUENCY = 60e3
 TFT_FREQUENCY = DEFAULT_CASE.harbut_frequency  # 50 kHz low-frequency background
 BRT_RESYNTHESIS_BAND = DEFAULT_CASE.brt_resynthesis_band
-BRT_ARRIVAL_METHOD = "threshold"  # or "cog"
+BRT_ARRIVAL_METHOD = "threshold"
 
 # Established HARBUT settings from the validated 50 kHz workflow.
 TFT_GRID_SPACING = 4e-3
@@ -676,7 +676,14 @@ def main() -> None:
         if not np.allclose(defect_band_xy, array_xy, rtol=0.0, atol=0.0):
             raise ValueError(f"W={width_mm}: band coordinates differ")
 
-        brt_delay_raw, cog_delay_raw = dispersion_corrected_relative_arrival_times(
+        if BRT_ARRIVAL_METHOD != "threshold":
+            raise ValueError(
+                "Production HARBUT uses the threshold BRT arrival. "
+                "Use dispersion_corrected_relative_arrival_times directly "
+                "for the CoG diagnostic."
+            )
+
+        brt_delay_raw = dispersion_corrected_threshold_arrival_times(
             defect_band_raw,
             homogeneous_band_raw,
             band_f_h,
@@ -689,12 +696,9 @@ def main() -> None:
         )
         for local_source, global_source in enumerate(defect_sources):
             brt_delay_raw[global_source, local_source] = np.nan
-            cog_delay_raw[global_source, local_source] = np.nan
 
         brt_delay = _expand_axisymmetric(brt_delay_raw, defect_sources)
-        cog_delay = _expand_axisymmetric(cog_delay_raw, defect_sources)
         finite_brt = brt_delay[np.isfinite(brt_delay)]
-        finite_cog = cog_delay[np.isfinite(cog_delay)]
         if finite_brt.size:
             print(
                 f"  {100*DEFAULT_CASE.brt_arrival_threshold:.0f}% "
@@ -703,20 +707,8 @@ def main() -> None:
                 f"median={np.median(finite_brt)*1e6:.2f}, "
                 f"max={finite_brt.max()*1e6:.2f} us"
             )
-        if finite_cog.size:
-            print(
-                "  CoG delay (diagnostic): "
-                f"min={finite_cog.min()*1e6:.2f}, "
-                f"median={np.median(finite_cog)*1e6:.2f}, "
-                f"max={finite_cog.max()*1e6:.2f} us"
-            )
 
-        if BRT_ARRIVAL_METHOD == "threshold":
-            tft_delay = brt_delay
-        elif BRT_ARRIVAL_METHOD == "cog":
-            tft_delay = cog_delay
-        else:
-            raise ValueError(f"unknown BRT_ARRIVAL_METHOD {BRT_ARRIVAL_METHOD!r}")
+        tft_delay = brt_delay
 
         case = replace(
             DEFAULT_CASE,
@@ -736,7 +728,6 @@ def main() -> None:
             data_taper,
             calibration_error,
             brt_threshold_delay=brt_delay,
-            brt_cog_delay=cog_delay,
             brt_straight_ray_delay=straight_ray_delay,
         )
         results.append(result)

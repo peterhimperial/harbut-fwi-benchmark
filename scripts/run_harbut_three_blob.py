@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 from pathlib import Path
+from time import perf_counter
 import numpy as np
 from scipy.interpolate import RegularGridInterpolator
 from harbut import guided_wave as gw
-from harbut_fwi_benchmark.arrival_times import dispersion_corrected_relative_arrival_times
+from harbut_fwi_benchmark.arrival_times import dispersion_corrected_threshold_arrival_times
 from harbut_fwi_benchmark.case import DEFAULT_CASE
 from harbut_fwi_benchmark.harbut_data import calibrate_fe_to_incident, complex_relative_rms, homogeneous_incident_field, near_pair_taper, pair_distances
 import run_harbut_width_sweep as sweep
@@ -74,7 +75,8 @@ def main():
         sweep.TFT_FREQUENCY,DEFAULT_CASE.thickness,"A0",**sweep._material_kwargs()
     )[0]))
     path_distance=pair_distances(array_xy,array_xy)
-    brt_delay,cog_delay=dispersion_corrected_relative_arrival_times(
+    start=perf_counter()
+    brt_delay=dispersion_corrected_threshold_arrival_times(
         defect_band,
         homogeneous_band,
         band_f,
@@ -85,13 +87,14 @@ def main():
         n_time_samples=DEFAULT_CASE.nt,
         threshold=DEFAULT_CASE.brt_arrival_threshold,
     )
+    brt_arrival_wall_time_s=perf_counter()-start
     np.fill_diagonal(brt_delay,np.nan)
-    np.fill_diagonal(cog_delay,np.nan)
     finite=brt_delay[np.isfinite(brt_delay)]
     print(
         f"{100*DEFAULT_CASE.brt_arrival_threshold:.0f}% dispersion-corrected "
         f"arrival delay: min={finite.min()*1e6:.2f}, "
-        f"median={np.median(finite)*1e6:.2f}, max={finite.max()*1e6:.2f} us"
+        f"median={np.median(finite)*1e6:.2f}, max={finite.max()*1e6:.2f} us "
+        f"({brt_arrival_wall_time_s:.3f} s)"
     )
 
     cp0=float(np.asarray(gw.velocities(sweep.HARBUT_FREQUENCY,DEFAULT_CASE.thickness,"A0",**sweep._material_kwargs())[0]))
@@ -109,7 +112,6 @@ def main():
     result=sweep._run_harbut_case(
         80,total_fe,brt_delay,array_xy,calibrated,theoretical,alpha,taper,calerr,
         brt_threshold_delay=brt_delay,
-        brt_cog_delay=cog_delay,
     )
 
     gx=np.asarray(result["gx"]); gy=np.asarray(result["gy"]); final=np.asarray(result["final_thickness"])
@@ -120,7 +122,7 @@ def main():
             thickness_stages=np.asarray(d["thickness_stages"]),final_thickness=final,analysis_mask=np.asarray(d["analysis_mask"]),
             tft_gx=np.asarray(d["tft_gx"]),tft_gy=np.asarray(d["tft_gy"]),tft_thickness=np.asarray(d["tft_thickness"]),
             tft_delay_s=np.asarray(d["tft_delay_s"]),brt_threshold_delay_s=np.asarray(d["brt_threshold_delay_s"]),
-            brt_cog_delay_s=np.asarray(d["brt_cog_delay_s"]),
+            brt_arrival_wall_time_s=np.asarray(brt_arrival_wall_time_s),
             q_history=np.asarray(d["q_history"]),rmse_history=np.asarray(d["rmse_history"]),
             harbut_wall_time_history_s=np.asarray(d["harbut_wall_time_history_s"]),tft_wall_time_s=np.asarray(d["tft_wall_time_s"]),
             calibration_alpha=np.asarray(alpha),calibration_relative_rms=np.asarray(calerr),

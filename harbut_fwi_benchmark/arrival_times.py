@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+from scipy.fft import ifft
 
 
 def hann_toneburst_phasor_spectrum(
@@ -110,6 +111,370 @@ def _arrival_from_envelope(
     )
     return threshold_time, cog_time
 
+
+
+
+_FAST_ARRIVAL_COARSE_N = 512
+_FAST_ARRIVAL_N_BISECT = 10
+_FAST_ARRIVAL_PEAK_NEWTON_ITERATIONS = 4
+_FAST_ARRIVAL_PEAK_SAMPLE_OFFSETS = np.arange(-4, 5, dtype=np.int64)
+
+
+def _baseband_envelope_at(
+    coefficients: np.ndarray,
+    omega_relative: np.ndarray,
+    time: np.ndarray,
+) -> np.ndarray:
+    """Evaluate a consecutive-bin Fourier-series envelope with Horner's rule."""
+    omega_step = float(omega_relative[1] - omega_relative[0])
+    z = np.exp(-1j * omega_step * time)
+
+    value = coefficients[-1].copy()
+    for coefficient in coefficients[-2::-1]:
+        value *= z
+        value += coefficient
+
+    return np.abs(value)
+
+
+def _refine_baseband_peak(
+    coefficients: np.ndarray,
+    omega_relative: np.ndarray,
+    initial_time: np.ndarray,
+    period: float,
+    coarse_dt: float,
+) -> np.ndarray:
+    """Refine the continuous baseband envelope maximum with Newton iteration."""
+    time = np.asarray(initial_time, dtype=float).copy()
+    omega_step = float(omega_relative[1] - omega_relative[0])
+    omega_step_sq = omega_step * omega_step
+
+    for _ in range(_FAST_ARRIVAL_PEAK_NEWTON_ITERATIONS):
+        z = np.exp(-1j * omega_step * time)
+
+        # Extended Horner evaluation of P(z), dP/dz and d2P/dz2.
+        p = coefficients[-1].copy()
+        dp = np.zeros_like(p)
+        d2p = np.zeros_like(p)
+
+        for coefficient in coefficients[-2::-1]:
+            d2p = d2p * z + 2.0 * dp
+            dp = dp * z + p
+            p = p * z + coefficient
+
+        dz_dt = -1j * omega_step * z
+        d2z_dt2 = -omega_step_sq * z
+
+        ds = dp * dz_dt
+        d2s = d2p * dz_dt * dz_dt + dp * d2z_dt2
+
+        dg = 2.0 * np.real(ds * np.conj(p))
+        d2g = 2.0 * np.real(
+            d2s * np.conj(p) + ds * np.conj(ds)
+        )
+
+        step = np.zeros_like(time)
+        usable = (
+            np.isfinite(dg)
+            & np.isfinite(d2g)
+            & (np.abs(d2g) > 0.0)
+            & (d2g < 0.0)
+        )
+        np.divide(dg, d2g, out=step, where=usable)
+
+        # Remain in the local coarse-grid maximum basin.
+        step = np.clip(step, -0.5 * coarse_dt, 0.5 * coarse_dt)
+        time = np.mod(time - step, period)
+
+    return time
+
+
+def _baseband_threshold_times(
+    coefficients: np.ndarray,
+    *,
+    df: float,
+    sample_dt: float,
+    n_time_samples: int,
+    threshold: float,
+) -> np.ndarray:
+    """Reproduce the full-IFFT first-threshold picker using the baseband series.
+
+    The common lowest-frequency carrier has unit magnitude and therefore does
+    not affect the envelope.  A short baseband IFFT locates the packet; the
+    packet maximum and final threshold interpolation are then evaluated on the
+    original temporal grid.
+    """
+    n_freq, n_paths = coefficients.shape
+
+    period = 1.0 / df
+    coarse_dt = period / _FAST_ARRIVAL_COARSE_N
+    omega_relative = (
+        2.0 * np.pi * df * np.arange(n_freq, dtype=float)
+    )
+
+    # Removing the carrier leaves only the consecutive-bin baseband series.
+    # Multiply by N to undo the inverse-FFT amplitude normalisation so that
+    # amplitudes match the direct Fourier-series evaluations below.
+    coarse = ifft(
+        np.conj(coefficients),
+        n=_FAST_ARRIVAL_COARSE_N,
+        axis=0,
+        workers=-1,
+    )
+    coarse_envelope = np.abs(coarse) * _FAST_ARRIVAL_COARSE_N
+
+    # Locate and refine the packet maximum.
+    coarse_peak_index = np.argmax(coarse_envelope, axis=0)
+    peak_time = coarse_peak_index.astype(float) * coarse_dt
+    peak_time = _refine_baseband_peak(
+        coefficients,
+        omega_relative,
+        peak_time,
+        period,
+        coarse_dt,
+    )
+
+    # Recover the actual maximum on the original temporal sample grid.
+    centre_index = np.rint(peak_time / sample_dt).astype(np.int64)
+    candidate_index = (
+        centre_index[None, :]
+        + _FAST_ARRIVAL_PEAK_SAMPLE_OFFSETS[:, None]
+    ) % n_time_samples
+    candidate_time = candidate_index.astype(float) * sample_dt
+
+    candidate_envelope = np.empty(candidate_index.shape, dtype=float)
+    for j in range(candidate_index.shape[0]):
+        candidate_envelope[j] = _baseband_envelope_at(
+            coefficients,
+            omega_relative,
+            candidate_time[j],
+        )
+
+    cols = np.arange(n_paths)
+    best = np.argmax(candidate_envelope, axis=0)
+    peak = candidate_envelope[best, cols]
+    target = threshold * peak
+
+    # Locate the first threshold crossing on the coarse baseband grid.
+    above = coarse_envelope > target[None, :]
+    has_crossing = np.any(above, axis=0)
+    first = np.argmax(above, axis=0)
+    has_crossing &= first >= 1
+
+    result = np.full(n_paths, np.nan, dtype=float)
+    active = np.flatnonzero(has_crossing)
+    if active.size == 0:
+        return result
+
+    active_coefficients = coefficients[:, active]
+    target_active = target[active]
+    first_active = first[active]
+
+    lo = (first_active - 1).astype(float) * coarse_dt
+    hi = first_active.astype(float) * coarse_dt
+
+    # Refine sufficiently to identify the two original temporal samples
+    # straddling the crossing.
+    for _ in range(_FAST_ARRIVAL_N_BISECT):
+        mid = 0.5 * (lo + hi)
+        value = _baseband_envelope_at(
+            active_coefficients,
+            omega_relative,
+            mid,
+        )
+        is_above = value > target_active
+        hi = np.where(is_above, mid, hi)
+        lo = np.where(is_above, lo, mid)
+
+    crossing = 0.5 * (lo + hi)
+    index1 = np.ceil(crossing / sample_dt).astype(np.int64)
+    index1 = np.clip(index1, 1, n_time_samples - 1)
+
+    # Correct any one-sample ambiguity caused by floating-point roundoff.
+    for _ in range(4):
+        index0 = index1 - 1
+
+        y0 = _baseband_envelope_at(
+            active_coefficients,
+            omega_relative,
+            index0.astype(float) * sample_dt,
+        )
+        y1 = _baseband_envelope_at(
+            active_coefficients,
+            omega_relative,
+            index1.astype(float) * sample_dt,
+        )
+
+        too_late = y0 > target_active
+        too_early = y1 <= target_active
+
+        if not np.any(too_late | too_early):
+            break
+
+        index1 = np.where(too_late, index1 - 1, index1)
+        index1 = np.where(too_early, index1 + 1, index1)
+        index1 = np.clip(index1, 1, n_time_samples - 1)
+
+    index0 = index1 - 1
+
+    y0 = _baseband_envelope_at(
+        active_coefficients,
+        omega_relative,
+        index0.astype(float) * sample_dt,
+    )
+    y1 = _baseband_envelope_at(
+        active_coefficients,
+        omega_relative,
+        index1.astype(float) * sample_dt,
+    )
+
+    denom = y1 - y0
+    frac = np.zeros_like(y0)
+    np.divide(
+        target_active - y0,
+        denom,
+        out=frac,
+        where=np.abs(denom) > 0.0,
+    )
+
+    result[active] = (index0 + frac) * sample_dt
+    return result
+
+
+def dispersion_corrected_threshold_arrival_times(
+    total_spectrum: np.ndarray,
+    reference_spectrum: np.ndarray,
+    frequencies: np.ndarray,
+    distances: np.ndarray,
+    phase_velocity: np.ndarray,
+    *,
+    reference_phase_velocity: float,
+    sample_dt: float,
+    n_time_samples: int,
+    threshold: float = 0.05,
+    batch_paths: int = 8192,
+) -> np.ndarray:
+    """Fast dispersion-corrected relative first-threshold arrivals.
+
+    This is mathematically equivalent to the threshold component of
+    ``dispersion_corrected_relative_arrival_times`` for consecutive native DFT
+    bins.  It avoids constructing a full ``n_time_samples`` spectrum for every
+    source-receiver path by removing the unit-magnitude carrier and evaluating
+    the much lower-bandwidth baseband envelope.
+
+    The existing full-IFFT routine is retained as the reference implementation
+    and for the centre-of-gravity diagnostic.
+    """
+    total = np.asarray(total_spectrum, dtype=np.complex128)
+    reference = np.asarray(reference_spectrum, dtype=np.complex128)
+    frequencies = np.asarray(frequencies, dtype=float)
+    distances = np.asarray(distances, dtype=float)
+    phase_velocity = np.asarray(phase_velocity, dtype=float)
+
+    if total.shape != reference.shape:
+        raise ValueError("total and reference spectra must have matching shapes")
+    if total.ndim != 3:
+        raise ValueError("spectra must have shape (frequency, receiver, source)")
+    if frequencies.shape != (total.shape[0],):
+        raise ValueError("frequencies must match the first spectrum dimension")
+    if phase_velocity.shape != frequencies.shape:
+        raise ValueError("phase_velocity must have one value per frequency")
+    if distances.shape != total.shape[1:]:
+        raise ValueError("distances must have shape (receiver, source)")
+    if np.any(~np.isfinite(phase_velocity)) or np.any(phase_velocity <= 0.0):
+        raise ValueError("phase_velocity must be positive and finite")
+    if (
+        not np.isfinite(reference_phase_velocity)
+        or reference_phase_velocity <= 0.0
+    ):
+        raise ValueError("reference_phase_velocity must be positive and finite")
+    if not (0.0 < threshold < 1.0):
+        raise ValueError("threshold must lie strictly between zero and one")
+    if batch_paths < 1:
+        raise ValueError("batch_paths must be positive")
+
+    sample_dt = float(sample_dt)
+    n_time_samples = int(n_time_samples)
+
+    if frequencies.size < 2:
+        raise ValueError("at least two native DFT frequencies are required")
+
+    steps = np.diff(frequencies)
+    df = float(np.median(steps))
+    if not np.isfinite(df) or df <= 0.0:
+        raise ValueError("frequencies must be strictly increasing")
+    if not np.allclose(steps, df, rtol=1e-10, atol=1e-8 * df):
+        raise ValueError("frequencies must be consecutive native DFT bins")
+
+    bins = np.rint(frequencies / df).astype(np.int64)
+    if np.any(bins < 0) or np.any(bins >= n_time_samples):
+        raise ValueError("frequencies fall outside the DFT grid")
+    if np.any(np.diff(bins) != 1):
+        raise ValueError("frequencies must be consecutive native DFT bins")
+    if not np.allclose(
+        frequencies,
+        bins * df,
+        rtol=1e-10,
+        atol=1e-8 * df,
+    ):
+        raise ValueError("frequencies must coincide with native DFT bins")
+
+    effective_dt = 1.0 / (n_time_samples * df)
+    if not np.isclose(effective_dt, sample_dt, rtol=1e-5, atol=0.0):
+        raise ValueError(
+            "frequency spacing is inconsistent with sample_dt and n_time_samples"
+        )
+    sample_dt = effective_dt
+
+    n_freq, n_rec, n_src = total.shape
+    n_paths = n_rec * n_src
+
+    total_flat = total.reshape(n_freq, n_paths)
+    reference_flat = reference.reshape(n_freq, n_paths)
+    distance_flat = distances.reshape(n_paths)
+
+    omega = 2.0 * np.pi * frequencies
+    k = omega / phase_velocity
+    k0 = omega / float(reference_phase_velocity)
+
+    threshold_total = np.full(n_paths, np.nan, dtype=float)
+    threshold_reference = np.full(n_paths, np.nan, dtype=float)
+
+    path_valid = (
+        np.all(np.isfinite(total_flat), axis=0)
+        & np.all(np.isfinite(reference_flat), axis=0)
+        & np.isfinite(distance_flat)
+    )
+    valid_paths = np.flatnonzero(path_valid)
+
+    for start in range(0, valid_paths.size, batch_paths):
+        path_idx = valid_paths[start:start + batch_paths]
+
+        correction = np.exp(
+            1j
+            * (k0 - k)[:, None]
+            * distance_flat[path_idx][None, :]
+        )
+
+        threshold_total[path_idx] = _baseband_threshold_times(
+            total_flat[:, path_idx] * correction,
+            df=df,
+            sample_dt=sample_dt,
+            n_time_samples=n_time_samples,
+            threshold=threshold,
+        )
+
+        threshold_reference[path_idx] = _baseband_threshold_times(
+            reference_flat[:, path_idx] * correction,
+            df=df,
+            sample_dt=sample_dt,
+            n_time_samples=n_time_samples,
+            threshold=threshold,
+        )
+
+    return (
+        threshold_total - threshold_reference
+    ).reshape(n_rec, n_src)
 
 
 def dispersion_corrected_relative_arrival_times(
