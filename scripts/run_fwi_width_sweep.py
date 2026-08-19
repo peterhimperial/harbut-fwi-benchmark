@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the production L-BFGS acoustic-FWI width sweep on the elastic Pogo cases.
+"""Run the production L-BFGS acoustic-FWI width sweep on processed elastic FE data.
 
 Every case starts from the homogeneous 35 kHz model and uses the same
 35 -> 60 kHz continuation, calibration, masks and optimiser settings.
@@ -19,8 +19,7 @@ import numpy as np
 from acoustic_fwi import AcousticFWI, FWIConfig, Grid2D
 from harbut_fwi_benchmark.case import DEFAULT_CASE, remaining_thickness_xy
 from harbut_fwi_benchmark.harbut_data import near_pair_taper
-from harbut_fwi_benchmark.pogo_data import load_frequency_data
-from harbut_fwi_benchmark.spectra import PHASOR_FOURIER_SIGN
+from harbut_fwi_benchmark.measurements import load_measurements
 
 import run_fwi_continuation as production
 import run_harbut_width_sweep as harbut_sweep
@@ -48,21 +47,8 @@ PROFILE_PLOT_FILE = PLOT_ROOT / "fwi_width_sweep_profiles.png"
 
 
 def _load_case_frequency_data(width_mm: int) -> tuple[np.ndarray, np.ndarray]:
-    run_dir, stem, acquisition_file = harbut_sweep._case_paths(width_mm)
-    raw, source_indices, array_xy = load_frequency_data(
-        run_dir,
-        stem,
-        acquisition_file,
-        FREQUENCIES,
-        fourier_sign=PHASOR_FOURIER_SIGN,
-    )
-    expanded = np.empty(
-        (FREQUENCIES.size, DEFAULT_CASE.n_transducers, DEFAULT_CASE.n_transducers),
-        dtype=np.complex128,
-    )
-    for i in range(FREQUENCIES.size):
-        expanded[i] = harbut_sweep._expand_axisymmetric(raw[i], source_indices)
-    return expanded, array_xy
+    measurement = load_measurements(harbut_sweep._case_path(width_mm))
+    return measurement.exact_at(FREQUENCIES), measurement.array_xy_m
 
 
 def _production_config(frequency: float):

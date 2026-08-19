@@ -18,7 +18,7 @@ RUN_MODE = "full"
 from pathlib import Path
 
 from harbut_fwi_benchmark.case import DEFAULT_CASE, source_indices_for_mode
-from harbut_fwi_benchmark.pogo_model import save_input
+from pogo_model import save_input
 
 RUN_MODE = "axisymmetric"
 VARIANTS = ("homogeneous", "defect")

@@ -1,103 +1,60 @@
-# HARBUT–FWI benchmark
+# HARBUT-FWI benchmark
 
-This repository owns the *application layer* of the comparison.  The numerical
-algorithms remain independent packages:
+This repository is the application layer for a paper comparison of iterative
+HARBUT and acoustic FWI using the same synthetic full-elastic guided-wave data.
+The numerical algorithms remain in the independent `eikonal-solver`, `harbut`
+and `acoustic-fwi` packages.
 
-- `eikonal-solver`
-- `harbut`
-- `acoustic-fwi`
+## Data boundary
 
-This repository owns the common physical case, Pogo model generation, FE data
-processing, guided-wave/FWI continuation scripts, comparison metrics and paper
-figures.
+Synthetic measurements were generated with full-elastic Pogo FE models. Raw
+Pogo histories are upstream simulation artefacts: neither the installed package
+nor the production reconstruction scripts require Pogo or PogoPy.
 
-## Conventions
+The public pipeline starts from solver-neutral frequency-domain NPZ files under
+`data/measurements/`. These retain both exact complex inversion-frequency data
+and the 30–70 kHz spectrum needed to reproduce dispersion correction, inverse
+transformation, the 25% first-arrival pick, relative delay and TFT. HARBUT and
+FWI therefore consume the same processed FE measurements.
 
-- Spatial fields: `field[ix, iy]`, shape `(nx, ny)`.
-- Complex acquisition data: `(n_receivers, n_sources)`.
-- Multi-frequency data: `(n_frequencies, n_receivers, n_sources)`.
-- Transducers occupy exact points on the 400 mm-radius ring.  Pogo transmission
-  and reception use the same four-node bilinear mid-plane-z DOF group.
+The optional scripts under `tools/pogo/` generate models and extract these NPZ
+files on the author's Pogo/PogoPy-enabled machines. See
+`tools/pogo/README.md`; this tooling is not installed with the package.
 
-## Why the axisymmetric test mode exists
+## Installation
 
-The first benchmark defect and acquisition are physically axisymmetric.  A
-single source therefore contains every source–receiver angular separation.  For
-fast end-to-end testing we run one source and rotate its receiver profile into a
-full circulant matrix.  Reciprocity is imposed on that test profile before
-expansion.
-
-This is deliberately labelled a **test surrogate**.  The Cartesian FE mesh and
-square lateral SRM are not exactly rotationally invariant.
-
-`axisymmetry_check` runs eight source angles.  At each frequency the code rotates
-each source column into relative-angle coordinates and reports their relative
-RMS spread.  This directly measures the numerical error introduced by treating
-the FE model as rotationally symmetric.
-
-`full` runs all 256 sources and makes no rotational-symmetry assumption.
-
-## Initial workflow
-
-Install this repository in editable mode, together with PogoPy:
+Install the benchmark package and its normal dependencies with:
 
 ```bash
 python -m pip install -e .
 ```
 
-The scripts deliberately use constants near the top rather than a command-line
-configuration framework.
+Install the independent HARBUT and acoustic-FWI packages separately before
+running their respective reconstruction scripts. PogoPy is not a benchmark
+package dependency.
 
-### 1. Generate one-shot test inputs
+## Current paper configuration
 
-`scripts/generate_pogo.py` defaults to:
+- excitation carrier: 50 kHz;
+- TFT/arrival reference: 50 kHz;
+- HARBUT diffraction reconstruction: 60 kHz;
+- acoustic-FWI continuation: 35 kHz then 60 kHz.
 
-```python
-RUN_MODE = "axisymmetric"
-```
+The common final reconstruction frequency is 60 kHz. Production scripts are
+`scripts/run_harbut_width_sweep.py`, `scripts/run_fwi_width_sweep.py`, the two
+depth-case wrappers, and the two three-defect scripts.
 
-and writes both homogeneous and defect `.pogo-inp` files under
-`data/pogo/axisymmetric/`.
+## Conventions
 
-Run Pogo for each input, leaving the resulting `.pogo-hist` files beside the
-input files.
+- Spatial fields use x first: `field[ix, iy]`, shape `(nx, ny)`.
+- Complex acquisition data use `(n_receivers, n_sources)`.
+- Multi-frequency data use `(n_frequencies, n_receivers, n_sources)`.
+- SI units are used in APIs and stored data.
+- Fourier extraction uses `exp(+i*omega*t)`, corresponding to the physical
+  phasor `exp(i*k*x - i*omega*t)`.
 
-### 2. Process histories
-
-```bash
-python scripts/process_pogo.py
-```
-
-This streams one history file at a time, evaluates the Fourier integral at
-35, 46, 50 and 60 kHz exactly (not at the nearest FFT bin), and writes a compact
-`.npz`.  The 50 kHz total/reference ratio is also converted to the wrapped
-relative phase-delay matrix `angle(total/reference)/(2*pi*f)` expected by the
-HARBUT/TFT workflow.  In axisymmetric mode the one-shot angular profile is expanded to a
-full 256 x 256 circulant matrix for pipeline testing.
-
-Raw full acquisition histories are intentionally **not** concatenated into a
-`(256,256,nt)` array: that would be roughly 15.7 GB in single precision.  The
-Pogo histories remain the canonical raw data; derived frequency matrices are
-small.
-
-### 3. Check the rotational-symmetry approximation
-
-Change `RUN_MODE` in `scripts/generate_pogo.py` to `"axisymmetry_check"`, run the
-eight shots for each model, then run:
-
-```bash
-python scripts/check_axisymmetry.py
-```
-
-Only after the complete processing/reconstruction plumbing is working should we
-switch to `RUN_MODE = "full"` for the production comparison.
-
-## Next additions
-
-The next layer should consume the processed matrices without changing their
-convention:
-
-1. HARBUT/TFT driver using the saved 50 kHz total field and phase-delay matrix;
-2. homogeneous FE ↔ homogeneous acoustic complex calibration for FWI;
-3. 35 → 46 → 60 kHz acoustic-FWI continuation driver;
-4. common thickness/error/cost comparison and paper figures.
+Axisymmetric width/depth cases store one source profile rather than a duplicated
+256 by 256 matrix. The loader applies the established reciprocity average and
+circulant expansion. The non-axisymmetric three-defect case stores the complete
+receiver-source acquisition. The exact schema and provenance boundary are
+documented in `data/measurements/README.md`.

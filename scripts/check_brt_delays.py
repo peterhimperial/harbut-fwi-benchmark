@@ -32,7 +32,7 @@ def _material_kwargs() -> dict[str, float]:
 
 def _straight_ray_truth(array_xy: np.ndarray) -> np.ndarray:
     """Known relative travel time for straight chords through the true model."""
-    frequency = DEFAULT_CASE.brt_frequency
+    frequency = DEFAULT_CASE.tft_frequency
     material = _material_kwargs()
 
     thickness_curve = np.linspace(

@@ -2,53 +2,36 @@
 from pathlib import Path
 from time import perf_counter
 import numpy as np
-from scipy.interpolate import RegularGridInterpolator
 from harbut import guided_wave as gw
 from harbut_fwi_benchmark.arrival_times import dispersion_corrected_threshold_arrival_times
-from harbut_fwi_benchmark.case import DEFAULT_CASE
+from harbut_fwi_benchmark.case import DEFAULT_CASE, THREE_BLOB_DEFINITIONS, three_blob_thickness_xy
+from harbut_fwi_benchmark.measurements import load_measurements
 from harbut_fwi_benchmark.harbut_data import calibrate_fe_to_incident, complex_relative_rms, homogeneous_incident_field, near_pair_taper, pair_distances
 import run_harbut_width_sweep as sweep
 
-PROCESSED_FILE = Path("data/processed/three_blob/a0_50k_three_blob_full_processed.npz")
+MEASUREMENT_FILE = Path("data/measurements/three_blob.npz")
 OUTPUT_ROOT = Path("data/processed/three_blob/harbut60")
 OUTPUT_FILE = OUTPUT_ROOT / "three_blob_harbut60.npz"
-
-def truth_interpolator(p):
-    x=np.asarray(p["truth_x"],float); y=np.asarray(p["truth_y"],float); t=np.asarray(p["true_thickness_m"],float)
-    if x.ndim!=1 or y.ndim!=1 or t.shape!=(x.size,y.size):
-        raise ValueError(f"Expected x-first truth ({x.size},{y.size}); got {t.shape}")
-    interp=RegularGridInterpolator((x,y),t,bounds_error=False,fill_value=DEFAULT_CASE.thickness)
-    def f(xx,yy,case=None,variant=None):
-        pts=np.column_stack((np.asarray(xx).ravel(),np.asarray(yy).ravel()))
-        return interp(pts).reshape(np.asarray(xx).shape)
-    return f
-
-def expand_band(raw,sources):
-    return np.stack([sweep._expand_axisymmetric(raw[i],sources) for i in range(raw.shape[0])])
 
 def sample(field,gx,gy,centres):
     return np.asarray([field[np.argmin(abs(gx-x)),np.argmin(abs(gy-y))] for x,y in centres],float)
 
 def main():
     OUTPUT_ROOT.mkdir(parents=True,exist_ok=True)
-    with np.load(PROCESSED_FILE,allow_pickle=False) as p:
-        freqs=np.asarray(p["frequencies_hz"],float)
-        defect=np.asarray(p["defect"],complex)
-        band_f=np.asarray(p["band_frequencies_hz"],float)
-        defect_band=np.asarray(p["defect_band"],complex)
-        array_xy=np.asarray(p["array_xy"],float)
-        centres=np.asarray(p["blob_centres_m"],float)
-        widths=np.asarray(p["blob_widths_m"],float)
-        depths=np.asarray(p["blob_depths_m"],float)
-        truth_eval=truth_interpolator(p)
-    i60=int(np.argmin(abs(freqs-sweep.HARBUT_FREQUENCY)))
-    total_fe=defect[i60]
+    measurement=load_measurements(MEASUREMENT_FILE)
+    total_fe=measurement.exact_at([sweep.HARBUT_FREQUENCY])[0]
+    band_f=measurement.band_frequencies_hz
+    defect_band=measurement.expanded_band()
+    array_xy=measurement.array_xy_m
+    blobs=np.asarray(THREE_BLOB_DEFINITIONS,float)
+    centres=blobs[:,:2]; widths=blobs[:,2]; depths=blobs[:,3]
+    truth_eval=three_blob_thickness_xy
 
-    hom_dir,hom_stem,hom_acq=sweep._homogeneous_paths()
-    hom_raw,hom_sources,hom_xy=sweep._load_exact(hom_dir,hom_stem,hom_acq)
-    homogeneous=sweep._expand_axisymmetric(hom_raw,hom_sources)
-    hf,hb_raw,hbs,hb_xy=sweep._load_band(hom_dir,hom_stem,hom_acq)
-    homogeneous_band=expand_band(hb_raw,hbs)
+    hom=load_measurements(sweep._homogeneous_path())
+    homogeneous=hom.exact_at([sweep.HARBUT_FREQUENCY])[0]
+    hf=hom.band_frequencies_hz
+    homogeneous_band=hom.expanded_band()
+    hom_xy=hom.array_xy_m
     if not np.allclose(array_xy,hom_xy,rtol=0,atol=0): raise ValueError("array coordinates differ")
     if band_f.shape != hf.shape:
         raise ValueError(

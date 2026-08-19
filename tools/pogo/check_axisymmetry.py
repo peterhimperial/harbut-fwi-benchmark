@@ -5,7 +5,7 @@ from pathlib import Path
 
 from harbut_fwi_benchmark.axisymmetry import axisymmetry_relative_error
 from harbut_fwi_benchmark.case import DEFAULT_CASE
-from harbut_fwi_benchmark.pogo_data import load_frequency_data
+from pogo_data import load_frequency_data
 
 RUN_MODE = "axisymmetry_check"
 DATA_ROOT = Path("data/pogo")

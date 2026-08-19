@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 from harbut_fwi_benchmark.case import DEFAULT_CASE
-from harbut_fwi_benchmark.pogo_data import (
+from pogo_data import (
     load_frequency_band_data,
     load_frequency_data,
 )

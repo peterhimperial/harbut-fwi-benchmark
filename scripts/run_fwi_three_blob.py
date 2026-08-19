@@ -1,25 +1,15 @@
 #!/usr/bin/env python3
 from pathlib import Path
 import numpy as np
-from scipy.interpolate import RegularGridInterpolator
 from acoustic_fwi import FWIConfig, Grid2D
-from harbut_fwi_benchmark.case import DEFAULT_CASE
+from harbut_fwi_benchmark.case import DEFAULT_CASE, THREE_BLOB_DEFINITIONS, three_blob_thickness_xy
+from harbut_fwi_benchmark.measurements import load_measurements
 import run_fwi_continuation as production
 import run_fwi_width_sweep as sweep
 
-PROCESSED_FILE=Path("data/processed/three_blob/a0_50k_three_blob_full_processed.npz")
+MEASUREMENT_FILE=Path("data/measurements/three_blob.npz")
 OUTPUT_ROOT=Path("data/processed/three_blob/fwi_lbfgs")
 OUTPUT_FILE=OUTPUT_ROOT/"three_blob_fwi_lbfgs.npz"
-
-def truth_interpolator(p):
-    x=np.asarray(p["truth_x"],float); y=np.asarray(p["truth_y"],float); t=np.asarray(p["true_thickness_m"],float)
-    if x.ndim!=1 or y.ndim!=1 or t.shape!=(x.size,y.size):
-        raise ValueError(f"Expected x-first truth ({x.size},{y.size}); got {t.shape}")
-    interp=RegularGridInterpolator((x,y),t,bounds_error=False,fill_value=DEFAULT_CASE.thickness)
-    def f(xx,yy,case=None,variant=None):
-        pts=np.column_stack((np.asarray(xx).ravel(),np.asarray(yy).ravel()))
-        return interp(pts).reshape(np.asarray(xx).shape)
-    return f
 
 def sample(field,gx,gy,centres):
     return np.asarray([field[np.argmin(abs(gx-x)),np.argmin(abs(gy-y))] for x,y in centres],float)
@@ -34,15 +24,12 @@ def calibration():
 
 def main():
     OUTPUT_ROOT.mkdir(parents=True,exist_ok=True)
-    with np.load(PROCESSED_FILE,allow_pickle=False) as p:
-        df=np.asarray(p["frequencies_hz"],float)
-        all_defect=np.asarray(p["defect"],complex)
-        array_xy=np.asarray(p["array_xy"],float)
-        centres=np.asarray(p["blob_centres_m"],float)
-        widths=np.asarray(p["blob_widths_m"],float)
-        depths=np.asarray(p["blob_depths_m"],float)
-        truth_eval=truth_interpolator(p)
-    defect=np.stack([all_defect[production._frequency_index(df,float(f))] for f in sweep.FREQUENCIES])
+    measurement=load_measurements(MEASUREMENT_FILE)
+    defect=measurement.exact_at(sweep.FREQUENCIES)
+    array_xy=measurement.array_xy_m
+    blobs=np.asarray(THREE_BLOB_DEFINITIONS,float)
+    centres=blobs[:,:2]; widths=blobs[:,2]; depths=blobs[:,3]
+    truth_eval=three_blob_thickness_xy
     q,valid=calibration()
 
     grid=Grid2D.from_config(FWIConfig(nx=production.GRID_POINTS,ny=production.GRID_POINTS,spacing=production.GRID_SPACING,pml_cells=production.PML_CELLS))

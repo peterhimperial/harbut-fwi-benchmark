@@ -5,10 +5,8 @@ import run_fwi_width_sweep as sweep
 
 WIDTH_MM = 80
 
-def case_paths(depth_mm):
-    run_dir = Path("data/pogo/depth") / f"w080_d{depth_mm}"
-    stem = f"a0_50k_hann_w080_d{depth_mm}_axisymmetric"
-    return run_dir, stem, run_dir / f"{stem}_acquisition.npz"
+def case_path(depth_mm):
+    return Path("data/measurements/depth") / f"w080_d{depth_mm}.npz"
 
 def main():
     p = argparse.ArgumentParser()
@@ -18,7 +16,7 @@ def main():
     sweep.WIDTHS_MM = (WIDTH_MM,)
     sweep.VALIDATE_80_AGAINST_PROCESSED = False
     sweep.DEFECT_DEPTH = depth_mm * 1e-3
-    sweep.harbut_sweep._case_paths = lambda width_mm: case_paths(depth_mm)
+    sweep.harbut_sweep._case_path = lambda width_mm: case_path(depth_mm)
 
     root = Path("data/processed/depth") / f"d{depth_mm}" / "fwi_lbfgs"
     plot_root = Path("data/processed/plots/depth") / f"d{depth_mm}"
@@ -33,7 +31,7 @@ def main():
         sweep.PROFILE_PLOT_FILE = plot_root / f"w080_d{depth_mm}_fwi_profile.png"
 
     print(f"Depth study: W={WIDTH_MM} mm, D={depth_mm} mm")
-    print(f"Input: {case_paths(depth_mm)[0]}")
+    print(f"Input: {case_path(depth_mm)}")
     sweep.main()
 
 if __name__ == "__main__":

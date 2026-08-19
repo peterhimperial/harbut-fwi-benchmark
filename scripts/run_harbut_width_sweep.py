@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
-"""Run the 60 kHz iterative-HARBUT resolution sweep on axisymmetric Pogo cases.
+"""Run the 60 kHz iterative-HARBUT resolution sweep on processed FE data.
 
-The seven additional Pogo cases are expected under
-``data/pogo/resolution/wXXX_d4`` using the stems generated for the width sweep.
-The already-validated 80 mm case is read from the original axisymmetric defect
-run.  The homogeneous Pogo history is reused for every case.
+The axisymmetric measurement files are read from ``data/measurements`` and the
+common homogeneous measurement is reused for every case.
 
 For each width this script:
 
@@ -50,8 +48,7 @@ from harbut_fwi_benchmark.harbut_data import (
     near_pair_taper,
     pair_distances,
 )
-from harbut_fwi_benchmark.pogo_data import load_frequency_band_data, load_frequency_data
-from harbut_fwi_benchmark.spectra import PHASOR_FOURIER_SIGN
+from harbut_fwi_benchmark.measurements import load_measurements
 
 # Widths already generated for the elastic resolution sweep.  The 80 mm case
 # is the original benchmark and therefore lives in a different input directory.
@@ -68,7 +65,7 @@ ARRIVAL_PLOT_FILE = PLOT_ROOT / "harbut60_width_sweep_arrivals.png"
 # Headline comparison frequency.  The lower FWI frequencies are continuation
 # frequencies; 60 kHz sets the final spatial bandwidth for the controlled test.
 HARBUT_FREQUENCY = 60e3
-TFT_FREQUENCY = DEFAULT_CASE.harbut_frequency  # 50 kHz low-frequency background
+TFT_FREQUENCY = DEFAULT_CASE.tft_frequency
 BRT_RESYNTHESIS_BAND = DEFAULT_CASE.brt_resynthesis_band
 BRT_ARRIVAL_METHOD = "threshold"
 
@@ -110,46 +107,28 @@ def _material_kwargs() -> dict[str, float]:
     }
 
 
-def _case_paths(width_mm: int) -> tuple[Path, str, Path]:
-    if width_mm == 80:
-        run_dir = Path("data/pogo/axisymmetric/defect")
-        stem = "a0_50k_defect_axisymmetric"
-    else:
-        run_dir = Path("data/pogo/resolution") / f"w{width_mm:03d}_d4"
-        stem = f"a0_50k_hann_w{width_mm:03d}_d4_axisymmetric"
-    return run_dir, stem, run_dir / f"{stem}_acquisition.npz"
+def _case_path(width_mm: int) -> Path:
+    return Path("data/measurements/width") / f"w{width_mm:03d}_d4.npz"
 
 
-def _homogeneous_paths() -> tuple[Path, str, Path]:
-    run_dir = Path("data/pogo/axisymmetric/homogeneous")
-    stem = "a0_50k_homogeneous_axisymmetric"
-    return run_dir, stem, run_dir / f"{stem}_acquisition.npz"
+def _homogeneous_path() -> Path:
+    return Path("data/measurements/homogeneous.npz")
+
+
+def _load_measurement(path: Path):
+    measurement = load_measurements(path)
+    return (
+        measurement.exact_at([HARBUT_FREQUENCY])[0],
+        measurement.band_frequencies_hz,
+        measurement.field_band,
+        measurement.source_indices,
+        measurement.array_xy_m,
+    )
 
 
 def _expand_axisymmetric(data: np.ndarray, source_indices: np.ndarray) -> np.ndarray:
     profile = axisymmetric_profile(data, source_indices, enforce_reciprocity=True)
     return expand_circulant_profile(profile)
-
-
-def _load_exact(run_dir: Path, stem: str, acquisition_file: Path):
-    data, sources, array_xy = load_frequency_data(
-        run_dir,
-        stem,
-        acquisition_file,
-        [HARBUT_FREQUENCY],
-        fourier_sign=PHASOR_FOURIER_SIGN,
-    )
-    return data[0], sources, array_xy
-
-
-def _load_band(run_dir: Path, stem: str, acquisition_file: Path):
-    return load_frequency_band_data(
-        run_dir,
-        stem,
-        acquisition_file,
-        BRT_RESYNTHESIS_BAND,
-        fourier_sign=PHASOR_FOURIER_SIGN,
-    )
 
 
 def _dispersion_lookup(frequency: float, lo: float, hi: float, n: int = DISPERSION_LOOKUP_POINTS):
@@ -575,19 +554,9 @@ def main() -> None:
     OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
     PLOT_ROOT.mkdir(parents=True, exist_ok=True)
 
-    hom_dir, hom_stem, hom_acq = _homogeneous_paths()
-    homogeneous_raw, hom_sources, array_xy = _load_exact(
-        hom_dir, hom_stem, hom_acq
+    homogeneous, band_f_h, homogeneous_band_raw, hom_sources, array_xy = _load_measurement(
+        _homogeneous_path()
     )
-    homogeneous = _expand_axisymmetric(homogeneous_raw, hom_sources)
-
-    band_f_h, homogeneous_band_raw, hom_band_sources, band_xy = _load_band(
-        hom_dir, hom_stem, hom_acq
-    )
-    if not np.array_equal(hom_sources, hom_band_sources):
-        raise ValueError("homogeneous exact-frequency and band source selections differ")
-    if not np.allclose(array_xy, band_xy, rtol=0.0, atol=0.0):
-        raise ValueError("homogeneous exact-frequency and band coordinates differ")
 
     phase_velocity_band = np.asarray([
         float(np.asarray(gw.velocities(
@@ -598,7 +567,7 @@ def main() -> None:
     cp_brt = float(np.asarray(gw.velocities(
         TFT_FREQUENCY, DEFAULT_CASE.thickness, "A0", **_material_kwargs()
     )[0]))
-    brt_source_xy = array_xy[hom_band_sources]
+    brt_source_xy = array_xy[hom_sources]
     brt_path_distance = np.linalg.norm(
         array_xy[:, None, :] - brt_source_xy[None, :, :], axis=2
     )
@@ -656,25 +625,15 @@ def main() -> None:
         print(
             f"W={width_mm:3d} mm = {width_mm*1e-3/wavelength:.3f} lambda_60"
         )
-        run_dir, stem, acquisition_file = _case_paths(width_mm)
-        defect_raw, defect_sources, defect_xy = _load_exact(
-            run_dir, stem, acquisition_file
+        defect, band_f_d, defect_band_raw, defect_sources, defect_xy = _load_measurement(
+            _case_path(width_mm)
         )
         if not np.array_equal(defect_sources, hom_sources):
             raise ValueError(f"W={width_mm}: defect and homogeneous source selections differ")
         if not np.allclose(defect_xy, array_xy, rtol=0.0, atol=0.0):
             raise ValueError(f"W={width_mm}: defect and homogeneous coordinates differ")
-        defect = _expand_axisymmetric(defect_raw, defect_sources)
-
-        band_f_d, defect_band_raw, defect_band_sources, defect_band_xy = _load_band(
-            run_dir, stem, acquisition_file
-        )
         if not np.array_equal(band_f_d, band_f_h):
             raise ValueError(f"W={width_mm}: defect and homogeneous FFT axes differ")
-        if not np.array_equal(defect_band_sources, hom_band_sources):
-            raise ValueError(f"W={width_mm}: exact-frequency and band source selections differ")
-        if not np.allclose(defect_band_xy, array_xy, rtol=0.0, atol=0.0):
-            raise ValueError(f"W={width_mm}: band coordinates differ")
 
         if BRT_ARRIVAL_METHOD != "threshold":
             raise ValueError(
@@ -696,7 +655,6 @@ def main() -> None:
         )
         for local_source, global_source in enumerate(defect_sources):
             brt_delay_raw[global_source, local_source] = np.nan
-
         brt_delay = _expand_axisymmetric(brt_delay_raw, defect_sources)
         finite_brt = brt_delay[np.isfinite(brt_delay)]
         if finite_brt.size:

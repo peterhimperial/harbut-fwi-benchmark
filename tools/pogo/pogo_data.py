@@ -5,8 +5,9 @@ from pathlib import Path
 import re
 
 import numpy as np
+from scipy import fft as scipy_fft
 
-from .spectra import PHASOR_FOURIER_SIGN, exact_frequency_components, fft_frequency_band_components
+from harbut_fwi_benchmark.spectra import PHASOR_FOURIER_SIGN, exact_frequency_components, fft_frequency_band_components
 
 
 @dataclass(frozen=True)
@@ -173,3 +174,85 @@ def load_frequency_band_data(
 
     assert band_frequencies is not None and output is not None
     return band_frequencies, output, source_indices, array_xy
+
+
+def load_measurement_data(
+    run_dir: str | Path,
+    stem: str,
+    acquisition_file: str | Path,
+    frequencies: np.ndarray | tuple[float, ...] | list[float],
+    frequency_bounds: tuple[float, float],
+    *,
+    fourier_sign: int = PHASOR_FOURIER_SIGN,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Extract exact components and an FFT band in one history-file pass."""
+    source_indices, receiver_indices, array_xy, measurement_set = _load_acquisition(
+        acquisition_file
+    )
+    frequencies = np.atleast_1d(np.asarray(frequencies, dtype=float))
+    paths = find_history_files(run_dir, stem, len(source_indices))
+
+    exact = np.empty(
+        (frequencies.size, receiver_indices.size, source_indices.size),
+        dtype=np.complex128,
+    )
+    band = None
+    band_frequencies = None
+    reference_time = None
+    for local_source, path in enumerate(paths):
+        shot = load_shot_history(
+            path, measurement_set, expected_receivers=receiver_indices.size
+        )
+        if reference_time is None:
+            reference_time = shot.time
+        elif not np.allclose(shot.time, reference_time, rtol=0.0, atol=1e-14):
+            raise ValueError(f"inconsistent time axis in {path}")
+
+        exact[:, :, local_source] = exact_frequency_components(
+            shot.traces, shot.time, frequencies, sign=fourier_sign
+        )
+        shot_frequencies, shot_band = _threaded_fft_frequency_band_components(
+            shot.traces, shot.time, frequency_bounds, sign=fourier_sign
+        )
+        if band_frequencies is None:
+            band_frequencies = shot_frequencies
+            band = np.empty(
+                (band_frequencies.size, receiver_indices.size, source_indices.size),
+                dtype=np.complex128,
+            )
+        elif not np.array_equal(shot_frequencies, band_frequencies):
+            raise ValueError(f"inconsistent FFT frequency axis in {path}")
+        band[:, :, local_source] = shot_band
+        print(f"Processed shot {local_source + 1}/{len(paths)}", flush=True)
+
+    assert band_frequencies is not None and band is not None
+    return exact, band_frequencies, band, source_indices, array_xy
+
+
+def _threaded_fft_frequency_band_components(
+    traces: np.ndarray,
+    time: np.ndarray,
+    frequency_bounds: tuple[float, float],
+    *,
+    sign: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Equivalent to the benchmark FFT-band extraction, using threaded SciPy FFT."""
+    traces = np.asarray(traces)
+    time = np.asarray(time, dtype=float)
+    sample_dt = float(time[1] - time[0])
+    frequencies = scipy_fft.rfftfreq(time.size, d=sample_dt)
+    f_lo, f_hi = map(float, frequency_bounds)
+    selected = (frequencies >= f_lo) & (frequencies <= f_hi)
+    band_frequencies = frequencies[selected]
+
+    # NumPy's historical path promoted float32 histories to complex128. Preserve
+    # that precision while using SciPy's threaded implementation.
+    spectrum = sample_dt * scipy_fft.rfft(
+        traces.astype(np.float64, copy=False), axis=-1, workers=-1
+    )
+    band = np.moveaxis(spectrum[..., selected], -1, 0)
+    phase = np.exp(-2j * np.pi * band_frequencies * time[0])
+    band *= phase.reshape((band_frequencies.size,) + (1,) * (band.ndim - 1))
+    if sign == 1:
+        band = np.conj(band)
+    return band_frequencies, band

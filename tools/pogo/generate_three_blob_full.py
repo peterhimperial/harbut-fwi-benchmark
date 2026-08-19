@@ -3,36 +3,12 @@ from pathlib import Path
 import time
 import numpy as np
 from pogopy.files.pogo_inp import PogoInput
-from harbut_fwi_benchmark.case import DEFAULT_CASE
-import harbut_fwi_benchmark.pogo_model as pogo_model
+from harbut_fwi_benchmark.case import DEFAULT_CASE, THREE_BLOB_DEFINITIONS, three_blob_thickness_xy
+import pogo_model
 
 OUTPUT_DIR = Path("data/pogo/three_blob/full")
 STEM = "a0_50k_three_blob_full"
-BLOBS = (
-    (-100e-3, -60e-3,  80e-3, 4e-3),
-    (  70e-3,  70e-3,  60e-3, 3e-3),
-    (  80e-3, -90e-3, 100e-3, 5e-3),
-)
-
-def three_blob_thickness_xy(x, y, case=DEFAULT_CASE, *, variant="defect"):
-    x = np.asarray(x, dtype=float)
-    y = np.asarray(y, dtype=float)
-    if x.shape != y.shape:
-        raise ValueError("x and y must have matching shapes")
-    if variant == "homogeneous":
-        return np.full(x.shape, case.thickness, dtype=float)
-    if variant != "defect":
-        raise ValueError(f"unknown variant {variant!r}")
-    t = np.full(x.shape, case.thickness, dtype=float)
-    for x0, y0, width, depth in BLOBS:
-        r = np.hypot(x - x0, y - y0)
-        inside = r < width / 2.0
-        t[inside] -= 0.5 * depth * (
-            1.0 + np.cos(2.0 * np.pi * r[inside] / width)
-        )
-    if np.any(t <= 0.0):
-        raise RuntimeError("three-blob geometry produced non-positive thickness")
-    return t
+BLOBS = THREE_BLOB_DEFINITIONS
 
 def main():
     case = DEFAULT_CASE
@@ -44,15 +20,11 @@ def main():
     preview_file = OUTPUT_DIR / f"{STEM}_geometry.png"
     truth_file = OUTPUT_DIR / f"{STEM}_truth.npz"
 
-    original = pogo_model.remaining_thickness_xy
-    pogo_model.remaining_thickness_xy = three_blob_thickness_xy
     t0 = time.perf_counter()
-    try:
-        model, metadata, diagnostics = pogo_model.build_model(
-            case, variant="defect", source_indices=source_indices
-        )
-    finally:
-        pogo_model.remaining_thickness_xy = original
+    model, metadata, diagnostics = pogo_model.build_model(
+        case, variant="defect", source_indices=source_indices,
+        geometry=three_blob_thickness_xy,
+    )
 
     model.run_name = STEM
     metadata = dict(metadata)

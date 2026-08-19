@@ -6,7 +6,7 @@ import time
 
 import numpy as np
 
-from .case import BenchmarkCase, DEFAULT_CASE, Variant, array_xy, remaining_thickness_xy
+from harbut_fwi_benchmark.case import BenchmarkCase, DEFAULT_CASE, Variant, array_xy, remaining_thickness_xy
 
 
 @dataclass(frozen=True)
@@ -85,11 +85,11 @@ def make_array_interpolation(case: BenchmarkCase = DEFAULT_CASE) -> dict[str, np
     }
 
 
-def _squeeze_mesh_from_bottom(mesh, case: BenchmarkCase, variant: Variant) -> np.ndarray:
+def _squeeze_mesh_from_bottom(mesh, case: BenchmarkCase, variant: Variant, geometry) -> np.ndarray:
     nxy = case.nx * case.ny
     x = mesh.node_pos[:nxy, 0]
     y = mesh.node_pos[:nxy, 1]
-    local_t = remaining_thickness_xy(x, y, case, variant=variant)
+    local_t = geometry(x, y, case, variant=variant)
     for iz in range(case.nz):
         frac = iz / (case.nz - 1)
         sl = slice(iz * nxy, (iz + 1) * nxy)
@@ -123,6 +123,7 @@ def build_model(
     *,
     variant: Variant = "defect",
     source_indices: np.ndarray | None = None,
+    geometry=remaining_thickness_xy,
 ):
     """Build homogeneous or defect Pogo model with selected source shots.
 
@@ -149,7 +150,7 @@ def build_model(
     )
     mesh.elem_nodes = mesh.elem_nodes.astype(np.int32, copy=False)
     print(f"Applying {variant} thickness geometry ...", flush=True)
-    local_t = _squeeze_mesh_from_bottom(mesh, case, variant)
+    local_t = _squeeze_mesh_from_bottom(mesh, case, variant, geometry)
 
     model = Model(mesh, case.nt, case.dt)
     model.elem_types = [C3D8R()]

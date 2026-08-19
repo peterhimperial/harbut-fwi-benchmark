@@ -8,6 +8,12 @@ import numpy as np
 RunMode = Literal["axisymmetric", "axisymmetry_check", "full"]
 Variant = Literal["homogeneous", "defect"]
 
+THREE_BLOB_DEFINITIONS = (
+    (-100e-3, -60e-3, 80e-3, 4e-3),
+    (70e-3, 70e-3, 60e-3, 3e-3),
+    (80e-3, -90e-3, 100e-3, 5e-3),
+)
+
 
 @dataclass(frozen=True)
 class BenchmarkCase:
@@ -56,17 +62,16 @@ class BenchmarkCase:
     meas_start: int = 0
     measurement_set: str = "A0_uz"
 
-    # Algorithm frequencies.  HARBUT uses the 50 kHz carrier; acoustic FWI
-    # follows the 35 -> 46 -> 60 kHz continuation used in the Rao comparison.
-    harbut_frequency: float = 50e3
-    fwi_frequencies: tuple[float, ...] = (35e3, 46e3, 60e3)
+    # Algorithm frequencies for the current paper comparison.
+    tft_frequency: float = 50e3
+    harbut_frequency: float = 60e3
+    fwi_frequencies: tuple[float, ...] = (35e3, 60e3)
 
     # BRT/TFT arrival-time extraction.  The present Pogo excitation is already
     # a 5-cycle Hann pulse.  Following the density-paper-era processing, use a
     # band around 50 kHz, remove homogeneous A0 dispersion, inverse transform
     # defect and homogeneous spectra separately, then pick their relative arrival.
     # ``brt_resynthesis_band`` retains its historical name for file compatibility.
-    brt_frequency: float = 50e3
     brt_resynthesis_band: tuple[float, float] = (30e3, 70e3)
     brt_arrival_threshold: float = 0.25
 
@@ -101,14 +106,14 @@ class BenchmarkCase:
         if self.n_transducers < 4:
             raise ValueError("n_transducers must be at least 4")
         f_lo, f_hi = self.group_delay_band
-        if not (0.0 < f_lo < self.brt_frequency < f_hi):
+        if not (0.0 < f_lo < self.tft_frequency < f_hi):
             raise ValueError(
-                "group_delay_band must be positive and bracket brt_frequency"
+                "group_delay_band must be positive and bracket tft_frequency"
             )
         f_lo, f_hi = self.brt_resynthesis_band
-        if not (0.0 < f_lo < self.brt_frequency < f_hi):
+        if not (0.0 < f_lo < self.tft_frequency < f_hi):
             raise ValueError(
-                "brt_resynthesis_band must be positive and bracket brt_frequency"
+                "brt_resynthesis_band must be positive and bracket tft_frequency"
             )
         if not (0.0 < self.brt_arrival_threshold < 1.0):
             raise ValueError("brt_arrival_threshold must lie strictly between zero and one")
@@ -149,6 +154,34 @@ def remaining_thickness_xy(
         1.0 + np.cos(2.0 * np.pi * r[inside] / case.defect_width)
     )
     return t
+
+
+def three_blob_thickness_xy(
+    x: np.ndarray,
+    y: np.ndarray,
+    case: BenchmarkCase = DEFAULT_CASE,
+    *,
+    variant: Variant = "defect",
+) -> np.ndarray:
+    """Remaining thickness for the paper's three non-overlapping Hann defects."""
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    if x.shape != y.shape:
+        raise ValueError("x and y must have matching shapes")
+    if variant == "homogeneous":
+        return np.full(x.shape, case.thickness, dtype=float)
+    if variant != "defect":
+        raise ValueError(f"unknown variant {variant!r}")
+    thickness = np.full(x.shape, case.thickness, dtype=float)
+    for x0, y0, width, depth in THREE_BLOB_DEFINITIONS:
+        radius = np.hypot(x - x0, y - y0)
+        inside = radius < width / 2.0
+        thickness[inside] -= 0.5 * depth * (
+            1.0 + np.cos(2.0 * np.pi * radius[inside] / width)
+        )
+    if np.any(thickness <= 0.0):
+        raise RuntimeError("three-blob geometry produced non-positive thickness")
+    return thickness
 
 
 def thickness_map(

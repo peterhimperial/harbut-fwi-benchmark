@@ -19,7 +19,7 @@ from harbut_fwi_benchmark.axisymmetry import (
 )
 from harbut_fwi_benchmark.case import DEFAULT_CASE
 from harbut_fwi_benchmark.harbut_data import homogeneous_incident_field
-from harbut_fwi_benchmark.pogo_data import load_frequency_band_data, load_frequency_data
+from pogo_data import load_frequency_band_data, load_frequency_data
 from harbut_fwi_benchmark.spectra import (
     PHASOR_FOURIER_SIGN,
     group_delay_from_reference,
@@ -153,7 +153,7 @@ def main() -> None:
         for frequency in band_f_h
     ])
     cp_brt = float(np.asarray(gw.velocities(
-        DEFAULT_CASE.brt_frequency, DEFAULT_CASE.thickness, "A0", **material
+        DEFAULT_CASE.tft_frequency, DEFAULT_CASE.thickness, "A0", **material
     )[0]))
     path_distance = np.linalg.norm(
         xy_h[:, None, :] - source_xy[None, :, :], axis=2
@@ -180,7 +180,7 @@ def main() -> None:
         band_f_h,
         sample_dt=DEFAULT_CASE.dt,
         n_time_samples=DEFAULT_CASE.nt,
-        centre_frequency=DEFAULT_CASE.brt_frequency,
+        centre_frequency=DEFAULT_CASE.tft_frequency,
         n_cycles=DEFAULT_CASE.n_cycles,
         threshold=DEFAULT_CASE.brt_arrival_threshold,
     )
@@ -228,7 +228,7 @@ def main() -> None:
         frequencies_hz=frequencies,
         fwi_frequencies_hz=np.asarray(DEFAULT_CASE.fwi_frequencies),
         harbut_frequency_hz=np.asarray(DEFAULT_CASE.harbut_frequency),
-        brt_frequency_hz=np.asarray(DEFAULT_CASE.brt_frequency),
+        brt_frequency_hz=np.asarray(DEFAULT_CASE.tft_frequency),
         brt_resynthesis_band_hz=np.asarray(DEFAULT_CASE.brt_resynthesis_band),
         brt_arrival_threshold=np.asarray(DEFAULT_CASE.brt_arrival_threshold),
         group_delay_band_hz=np.asarray(DEFAULT_CASE.group_delay_band),
@@ -262,7 +262,7 @@ def main() -> None:
     finite_brt = brt_delay[np.isfinite(brt_delay)]
     if finite_brt.size:
         print(
-            f"{DEFAULT_CASE.brt_frequency/1e3:.0f} kHz dispersion-corrected "
+            f"{DEFAULT_CASE.tft_frequency/1e3:.0f} kHz dispersion-corrected "
             f"{100*DEFAULT_CASE.brt_arrival_threshold:.0f}% arrival-delay range (TFT input): "
             f"{finite_brt.min()*1e6:.3f} to {finite_brt.max()*1e6:.3f} us"
         )

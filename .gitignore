@@ -3,6 +3,10 @@ data/pogo/*
 data/processed/*
 !data/processed/.gitkeep
 
+# Local extraction regression copies; keep the canonical measurement NPZ only.
+data/measurements/*.pre_optimisation.npz
+data/measurements/*.optimised.npz
+
 *.pogo-inp
 *.pogo-block
 *.pogo-hist

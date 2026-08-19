@@ -1,4 +1,4 @@
-"""Common data-generation and processing code for the HARBUT/FWI benchmark."""
+"""Solver-neutral geometry, measurements and processing for the benchmark."""
 
 from .case import BenchmarkCase, DEFAULT_CASE, array_xy, source_indices_for_mode
 from .axisymmetry import (
@@ -14,6 +14,7 @@ from .spectra import (
     phase_delay_from_reference,
     group_delay_from_reference,
 )
+from .measurements import MeasurementSet, load_measurements, save_measurements
 
 __all__ = [
     "BenchmarkCase",
@@ -29,4 +30,7 @@ __all__ = [
     "best_complex_scale",
     "phase_delay_from_reference",
     "group_delay_from_reference",
+    "MeasurementSet",
+    "load_measurements",
+    "save_measurements",
 ]

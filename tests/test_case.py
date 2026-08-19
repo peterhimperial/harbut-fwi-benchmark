@@ -25,6 +25,14 @@ def test_run_modes():
     assert len(source_indices_for_mode("full")) == DEFAULT_CASE.n_transducers
 
 
+def test_current_paper_frequencies_are_unambiguous():
+    assert DEFAULT_CASE.excitation_frequency == 50e3
+    assert DEFAULT_CASE.tft_frequency == 50e3
+    assert DEFAULT_CASE.harbut_frequency == 60e3
+    assert DEFAULT_CASE.fwi_frequencies == (35e3, 60e3)
+    assert DEFAULT_CASE.processing_frequencies == (35e3, 60e3)
+
+
 def test_tomography_grid_is_x_y_symmetric_and_has_ray_tracing_margin():
     from harbut_fwi_benchmark.case import tomography_grid
 
