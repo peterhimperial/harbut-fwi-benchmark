@@ -36,6 +36,7 @@ def main():
     benchmark_commit = _commit(provenance, "benchmark")
     fwi_commit = _commit(provenance, "acoustic-fwi")
     harbut_commit = _commit(provenance, "harbut")
+    eikonal_commit = _commit(provenance, "eikonal-solver")
 
     width = load_width_results(PAPER_RESULTS / "width_sweep.npz")
     depth = load_depth_results(PAPER_RESULTS / "depth_sweep.npz")
@@ -130,6 +131,7 @@ def main():
     lines.append(f"- Benchmark: `{benchmark_commit}`")
     lines.append(f"- acoustic-fwi: `{fwi_commit}`")
     lines.append(f"- harbut: `{harbut_commit}`")
+    lines.append(f"- eikonal-solver: `{eikonal_commit}`")
     lines.append("- Timing machine: `workstation A`")
     lines.append("- Full hardware record: `timing_workstation_a_system.txt`")
     lines.append("")

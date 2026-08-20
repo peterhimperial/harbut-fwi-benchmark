@@ -29,9 +29,18 @@ Install the benchmark package and its normal dependencies with:
 python -m pip install -e .
 ```
 
-Install the independent HARBUT and acoustic-FWI packages separately before
-running their respective reconstruction scripts. PogoPy is not a benchmark
-package dependency.
+The normal reconstruction environment uses three separately maintained sibling
+repositories: `eikonal-solver`, `harbut` and `acoustic-fwi`. Install them in
+editable mode from their local checkouts before running the relevant production
+scripts. The benchmark's TFT and iterative/non-uniform-background HARBUT path
+requires eikonal-solver; it is not added as a package-index dependency here.
+PogoPy is not a benchmark package dependency.
+
+For example, from this repository after installing those sibling packages:
+
+```bash
+python -m pip install -e '.[test,figures]'
+```
 
 ## Current paper configuration
 
@@ -40,9 +49,20 @@ package dependency.
 - HARBUT diffraction reconstruction: 60 kHz;
 - acoustic-FWI continuation: 35 kHz then 60 kHz.
 
-The common final reconstruction frequency is 60 kHz. Production scripts are
-`scripts/run_harbut_width_sweep.py`, `scripts/run_fwi_width_sweep.py`, the two
-depth-case wrappers, and the two three-defect scripts.
+The common final reconstruction frequency is 60 kHz. The six canonical
+reconstruction entry points are:
+
+```text
+scripts/run_harbut_width_sweep.py
+scripts/run_harbut_depth_case.py {2,6}
+scripts/run_harbut_three_blob.py
+scripts/run_fwi_width_sweep.py
+scripts/run_fwi_depth_case.py {2,6}
+scripts/run_fwi_three_blob.py
+```
+
+They share ordinary implementation modules under `harbut_fwi_benchmark/`; no
+production runner imports or modifies another executable runner.
 
 ## Conventions
 
@@ -74,3 +94,22 @@ only the stable paper-result files. Figure styling and tabulated presentation
 can therefore be changed without Pogo, HARBUT, acoustic-FWI or detailed
 reconstruction histories. The schema is documented in
 `data/paper_results/README.md`.
+
+For figure-only reproduction, install `.[figures]` and run:
+
+```bash
+python scripts/make_paper_figures.py
+```
+
+This path uses only the benchmark package and stable paper-result data. It does
+not import HARBUT, acoustic-FWI, eikonal-solver, Pogo or PogoPy.
+
+The optional upstream FE model/history adapters remain under `tools/pogo/` and
+require the author's separately installed Pogo/PogoPy environment. They are not
+part of normal reconstruction or figure reproduction.
+
+Future timing/provenance captures should use
+`python scripts/capture_results_provenance.py`, which records commits for the
+benchmark, HARBUT, eikonal-solver and acoustic-fwi. Existing entries in
+`RESULTS_PROVENANCE.txt` pre-date explicit eikonal commit capture and are kept
+unchanged.

@@ -30,3 +30,9 @@ all 256 receiver and all 256 source columns without symmetrisation.
 Expected production layout is `homogeneous.npz`, `width/wXXX_d4.npz`,
 `depth/w080_dX.npz`, and `three_blob.npz`. Generate these from existing raw
 histories with `tools/pogo/extract_measurements.py` on a PogoPy-enabled machine.
+
+The full non-axisymmetric `three_blob.npz` is approximately 71 MB after
+lossless NPZ compression and is deliberately excluded from ordinary Git. It
+will be distributed as a separate processed measurement dataset for the paper
+release. No public archive URL or DOI has yet been assigned. Reconstruction
+code continues to expect it at `data/measurements/three_blob.npz`.

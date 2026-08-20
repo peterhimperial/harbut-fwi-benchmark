@@ -11,7 +11,7 @@ Run from the repository root:
 
 from pathlib import Path
 
-import run_harbut_width_sweep as sweep
+from harbut_fwi_benchmark import production_harbut as sweep
 
 
 WIDTHS_MM = (30, 40, 50)
@@ -33,44 +33,28 @@ def _tag(limits):
 
 
 def main():
-    original = {
-        "WIDTHS_MM": sweep.WIDTHS_MM,
-        "K_LIMITS": sweep.K_LIMITS,
-        "OUTPUT_ROOT": sweep.OUTPUT_ROOT,
-        "SUMMARY_FILE": sweep.SUMMARY_FILE,
-        "RESOLUTION_PLOT_FILE": sweep.RESOLUTION_PLOT_FILE,
-        "PROFILE_PLOT_FILE": sweep.PROFILE_PLOT_FILE,
-    }
-
     root = Path("data/processed/diagnostics/harbut_klimits")
     plot_root = Path("data/processed/plots")
 
-    try:
-        for limits in K_LIMIT_SETS:
-            tag = _tag(limits)
-            out = root / tag
+    for limits in K_LIMIT_SETS:
+        tag = _tag(limits)
+        out = root / tag
 
-            sweep.WIDTHS_MM = WIDTHS_MM
-            sweep.K_LIMITS = limits
-            sweep.OUTPUT_ROOT = out
-            sweep.SUMMARY_FILE = out / "summary.npz"
-            sweep.RESOLUTION_PLOT_FILE = (
-                plot_root / f"harbut60_klimit_{tag}_performance.png"
-            )
-            sweep.PROFILE_PLOT_FILE = (
-                plot_root / f"harbut60_klimit_{tag}_profiles.png"
-            )
-
-            print("\n" + "#" * 78)
-            print(
-                f"HARBUT k-limit sensitivity: K_LIMITS={limits}; "
-                f"widths={WIDTHS_MM} mm"
-            )
-            print("#" * 78)
-            sweep.main()
-    finally:
-        for name, value in original.items():
-            setattr(sweep, name, value)
+        print("\n" + "#" * 78)
+        print(
+            f"HARBUT k-limit sensitivity: K_LIMITS={limits}; "
+            f"widths={WIDTHS_MM} mm"
+        )
+        print("#" * 78)
+        sweep.run_axisymmetric_cases(
+            widths_mm=WIDTHS_MM,
+            output_root=out,
+            summary_file=out / "summary.npz",
+            resolution_plot_file=plot_root / f"harbut60_klimit_{tag}_performance.png",
+            profile_plot_file=plot_root / f"harbut60_klimit_{tag}_profiles.png",
+            arrival_plot_file=plot_root / f"harbut60_klimit_{tag}_arrivals.png",
+            k_limits=limits,
+        )
 
     print("\nDiagnostic outputs:")
     print(f"  data:  {root}")

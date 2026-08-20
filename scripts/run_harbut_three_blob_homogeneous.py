@@ -29,7 +29,7 @@ from harbut_fwi_benchmark.harbut_data import (
     pair_distances,
 )
 
-import run_harbut_width_sweep as sweep
+from harbut_fwi_benchmark import production_harbut as sweep
 
 
 PROCESSED_FILE = Path(

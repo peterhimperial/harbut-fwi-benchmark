@@ -1,67 +1,8 @@
 #!/usr/bin/env python3
-from pathlib import Path
-import numpy as np
-from acoustic_fwi import FWIConfig, Grid2D
-from harbut_fwi_benchmark.case import DEFAULT_CASE, THREE_BLOB_DEFINITIONS, three_blob_thickness_xy
-from harbut_fwi_benchmark.measurements import load_measurements
-import run_fwi_continuation as production
-import run_fwi_width_sweep as sweep
+"""Run the canonical acoustic-FWI three-defect case."""
 
-MEASUREMENT_FILE=Path("data/measurements/three_blob.npz")
-OUTPUT_ROOT=Path("data/processed/three_blob/fwi_lbfgs")
-OUTPUT_FILE=OUTPUT_ROOT/"three_blob_fwi_lbfgs.npz"
+from harbut_fwi_benchmark.production_fwi_three_blob import run_three_blob
 
-def sample(field,gx,gy,centres):
-    return np.asarray([field[np.argmin(abs(gx-x)),np.argmin(abs(gy-y))] for x,y in centres],float)
 
-def calibration():
-    with np.load(production.CHECKPOINT_FILE,allow_pickle=False) as c:
-        qall=np.asarray(c["calibration_factor"],complex)
-        vall=np.asarray(c["calibration_valid"],bool)
-        fall=np.asarray(c["calibration_frequencies_hz"],float)
-        idx=[production._frequency_index(fall,float(f)) for f in sweep.FREQUENCIES]
-        return qall[idx],vall[idx]
-
-def main():
-    OUTPUT_ROOT.mkdir(parents=True,exist_ok=True)
-    measurement=load_measurements(MEASUREMENT_FILE)
-    defect=measurement.exact_at(sweep.FREQUENCIES)
-    array_xy=measurement.array_xy_m
-    blobs=np.asarray(THREE_BLOB_DEFINITIONS,float)
-    centres=blobs[:,:2]; widths=blobs[:,2]; depths=blobs[:,3]
-    truth_eval=three_blob_thickness_xy
-    q,valid=calibration()
-
-    grid=Grid2D.from_config(FWIConfig(nx=production.GRID_POINTS,ny=production.GRID_POINTS,spacing=production.GRID_SPACING,pml_cells=production.PML_CELLS))
-    gx,gy=grid.x,grid.y
-    xx,yy=np.meshgrid(gx,gy,indexing="ij")
-    inv_r=DEFAULT_CASE.array_radius-production.INVERSION_EDGE_MARGIN_CELLS*production.GRID_SPACING
-    inv=np.hypot(xx,yy)<=inv_r
-    analysis=np.hypot(xx,yy)<=0.75*DEFAULT_CASE.array_radius
-
-    sweep.remaining_thickness_xy=truth_eval
-    sweep.OUTPUT_ROOT=OUTPUT_ROOT
-    print("Three-blob acoustic FWI: "+" -> ".join(f"{f/1e3:.0f} kHz" for f in sweep.FREQUENCIES))
-    result=sweep._run_case(80,defect,array_xy,q,valid,gx,gy,inv,analysis)
-
-    final=np.asarray(result["final_thickness"]); true=truth_eval(xx,yy)
-    tc=sample(true,gx,gy,centres); rc=sample(final,gx,gy,centres); recovery=(DEFAULT_CASE.thickness-rc)/depths
-
-    with np.load(result["output_file"],allow_pickle=False) as d:
-        save=dict(frequencies_hz=np.asarray(sweep.FREQUENCIES),gx=gx,gy=gy,inversion_mask=inv,analysis_mask=analysis,
-            true_thickness=true,velocity=np.asarray(d["velocity"]),thickness=np.asarray(d["thickness"]),final_thickness=final,
-            rmse_mm=np.asarray(d["rmse_mm"]),stage_converged=np.asarray(d["stage_converged"]),stage_wall_time_s=np.asarray(d["stage_wall_time_s"]),
-            gradient_evaluations=np.asarray(d["gradient_evaluations"]),line_search_evaluations=np.asarray(d["line_search_evaluations"]),
-            model_factorizations=np.asarray(d["model_factorizations"]),calibration_factor=q,calibration_valid=valid,
-            blob_centres_m=centres,blob_widths_m=widths,blob_depths_m=depths,
-            true_blob_centre_thickness_m=tc,reconstructed_blob_centre_thickness_m=rc,recovered_blob_depth_fraction=recovery)
-        for key in d.files:
-            if key.startswith("objective_") or key.startswith("alpha_") or key.startswith("relative_change_"):
-                save[key]=np.asarray(d[key])
-        np.savez_compressed(OUTPUT_FILE,**save)
-    for i,(a,b,r) in enumerate(zip(tc,rc,recovery),1):
-        print(f"blob {i}: true={a*1e3:.3f} mm, reconstructed={b*1e3:.3f} mm, depth recovery={100*r:.1f}%")
-    print(f"Saved {OUTPUT_FILE}")
-
-if __name__=="__main__":
-    main()
+if __name__ == "__main__":
+    run_three_blob()

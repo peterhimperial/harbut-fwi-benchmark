@@ -7,6 +7,9 @@ data/processed/*
 data/measurements/*.pre_optimisation.npz
 data/measurements/*.optimised.npz
 
+# Full non-axisymmetric processed FE acquisition is released separately.
+data/measurements/three_blob.npz
+
 *.pogo-inp
 *.pogo-block
 *.pogo-hist
