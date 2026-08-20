@@ -58,3 +58,19 @@ Axisymmetric width/depth cases store one source profile rather than a duplicated
 circulant expansion. The non-axisymmetric three-defect case stores the complete
 receiver-source acquisition. The exact schema and provenance boundary are
 documented in `data/measurements/README.md`.
+
+## Paper results
+
+Detailed HARBUT and FWI outputs are intentionally separate from the compact
+publication interface under `data/paper_results/`. Refresh that interface only
+when canonical reconstruction outputs change:
+
+```bash
+python scripts/freeze_paper_results.py
+```
+
+`scripts/make_paper_figures.py` and `scripts/make_results_manifest.py` consume
+only the stable paper-result files. Figure styling and tabulated presentation
+can therefore be changed without Pogo, HARBUT, acoustic-FWI or detailed
+reconstruction histories. The schema is documented in
+`data/paper_results/README.md`.

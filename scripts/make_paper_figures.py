@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Generate the paper figures from the frozen HARBUT/FWI benchmark outputs.
 
-This script is deliberately read-only with respect to benchmark data.  It does
-not run Pogo, TFT, HARBUT or FWI.  It reads the frozen NPZ/CSV results already
-present in the benchmark repository and writes the six publication figures to
-``paper/figures``.  A small three-blob convergence CSV is also written under
-``paper/figures/diagnostics``.
+This script is deliberately read-only with respect to benchmark data. It does
+not run Pogo, TFT, HARBUT or FWI. It reads only the stable publication-facing
+NPZ files under ``data/paper_results`` and writes the six publication figures
+to ``paper/figures``.
 
 Spatial convention throughout the benchmark is x,y:
     field[ix, iy]
@@ -15,17 +14,23 @@ vertical axis.
 
 from __future__ import annotations
 
-import csv
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
+import matplotlib.patheffects as path_effects
 import numpy as np
+
+from harbut_fwi_benchmark.paper_results import (
+    load_depth_results,
+    load_three_blob_results,
+    load_width_results,
+    profile_for_case,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / "data" / "processed"
-RESULTS_CSV = ROOT / "RESULTS.csv"
+DATA = ROOT / "data" / "paper_results"
 FIGURE_ROOT = ROOT / "paper" / "figures"
 
 WIDTHS_MM = (30, 40, 50, 60, 70, 80, 100, 120)
@@ -34,10 +39,9 @@ NOMINAL_THICKNESS_M = 10e-3
 PROFILE_HALF_WIDTH_M = 0.15
 MAP_HALF_WIDTH_MM = 200.0
 
-H_WIDTH_ROOT = DATA / "resolution" / "harbut60"
-F_WIDTH_ROOT = DATA / "resolution" / "fwi_lbfgs"
-H_THREE_FILE = DATA / "three_blob" / "harbut60" / "three_blob_harbut60.npz"
-F_THREE_FILE = DATA / "three_blob" / "fwi_lbfgs" / "three_blob_fwi_lbfgs.npz"
+WIDTH_FILE = DATA / "width_sweep.npz"
+DEPTH_FILE = DATA / "depth_sweep.npz"
+THREE_FILE = DATA / "three_blob.npz"
 
 
 plt.rcParams.update(
@@ -52,21 +56,6 @@ plt.rcParams.update(
         "ps.fonttype": 42,
     }
 )
-
-
-def _require(path: Path) -> Path:
-    if not path.is_file():
-        raise FileNotFoundError(f"Required frozen result is missing: {path}")
-    return path
-
-
-def _load(path: Path, required=()) -> dict[str, np.ndarray]:
-    _require(path)
-    with np.load(path, allow_pickle=False) as d:
-        missing = [key for key in required if key not in d.files]
-        if missing:
-            raise KeyError(f"{path}: missing required arrays {missing}")
-        return {key: np.asarray(d[key]) for key in d.files}
 
 
 def _scalar(value) -> float:
@@ -96,110 +85,9 @@ def _panel_label(ax, label: str) -> None:
     )
 
 
-def _centreline_x(gx, gy, field):
-    gx = np.asarray(gx, dtype=float)
-    gy = np.asarray(gy, dtype=float)
-    field = np.asarray(field, dtype=float)
-    if field.shape != (gx.size, gy.size):
-        raise ValueError(
-            f"Field shape {field.shape} is incompatible with x,y grids "
-            f"({gx.size}, {gy.size})"
-        )
-    iy = int(np.argmin(np.abs(gy)))
-    if abs(float(gy[iy])) > 0.51 * abs(float(np.diff(gy).mean())):
-        raise ValueError("Could not identify y=0 centreline")
-    return gx, field[:, iy]
-
-
-def _selected_profile(gx, gy, field):
-    x, profile = _centreline_x(gx, gy, field)
-    selected = np.abs(x) <= PROFILE_HALF_WIDTH_M
-    return x[selected] * 1e3, profile[selected] * 1e3
-
-
-def _width_files(width_mm: int):
-    h = H_WIDTH_ROOT / f"w{width_mm:03d}_d4_harbut60.npz"
-    f = F_WIDTH_ROOT / f"w{width_mm:03d}_d4_fwi_lbfgs.npz"
-    return h, f
-
-
-def _depth_files(depth_mm: int):
-    if depth_mm == 4:
-        return _width_files(80)
-
-    h = (
-        DATA
-        / "depth"
-        / f"d{depth_mm}"
-        / "harbut60"
-        / f"w080_d{depth_mm}_harbut60.npz"
-    )
-
-    # Historical naming wart in run_fwi_width_sweep.py: the detailed result is
-    # always written with ``_d4_`` in its filename.  The embedded
-    # defect_depth_m is therefore checked below before the field is accepted.
-    f = (
-        DATA
-        / "depth"
-        / f"d{depth_mm}"
-        / "fwi_lbfgs"
-        / "w080_d4_fwi_lbfgs.npz"
-    )
-    return h, f
-
-
-def _load_pair(h_file: Path, f_file: Path, *, expected_width_mm=None, expected_depth_mm=None):
-    h = _load(
-        h_file,
-        required=("gx", "gy", "true_thickness", "thickness_stages", "defect_depth_m"),
-    )
-    f = _load(
-        f_file,
-        required=("gx", "gy", "true_thickness", "thickness", "defect_depth_m"),
-    )
-
-    if expected_depth_mm is not None:
-        expected = expected_depth_mm * 1e-3
-        for label, d, path in (("HARBUT", h, h_file), ("FWI", f, f_file)):
-            actual = _scalar(d["defect_depth_m"])
-            if not np.isclose(actual, expected, rtol=0.0, atol=1e-12):
-                raise ValueError(
-                    f"{label} file {path} contains defect_depth_m={actual:g}, "
-                    f"expected {expected:g}"
-                )
-
-    if expected_width_mm is not None:
-        expected = expected_width_mm * 1e-3
-        for label, d, path in (("HARBUT", h, h_file), ("FWI", f, f_file)):
-            if "width_m" not in d:
-                continue
-            actual = _scalar(d["width_m"])
-            if not np.isclose(actual, expected, rtol=0.0, atol=1e-12):
-                raise ValueError(
-                    f"{label} file {path} contains width_m={actual:g}, expected {expected:g}"
-                )
-
-    return h, f
-
-
-def _final_harbut(d):
-    return np.asarray(d["thickness_stages"], dtype=float)[-1]
-
-
-def _final_fwi(d):
-    if "final_thickness" in d:
-        return np.asarray(d["final_thickness"], dtype=float)
-    return np.asarray(d["thickness"], dtype=float)[-1]
-
-
-def _read_results_csv():
-    _require(RESULTS_CSV)
-    with RESULTS_CSV.open(newline="") as f:
-        return list(csv.DictReader(f))
-
-
-def _float(row, key):
-    return float(row[key])
+def _profile(data, method, index):
+    x, profile = profile_for_case(data, method, index)
+    return x * 1e3, profile * 1e3
 
 
 def make_width_profiles_overlay_diagnostic() -> None:
@@ -209,21 +97,14 @@ def make_width_profiles_overlay_diagnostic() -> None:
     """
     fig, ax = plt.subplots(figsize=(7.2, 4.8), constrained_layout=True)
     colours = plt.rcParams["axes.prop_cycle"].by_key()["color"]
+    data = load_width_results(WIDTH_FILE)
 
     width_handles = []
     for i, width_mm in enumerate(WIDTHS_MM):
         colour = colours[i % len(colours)]
-        h_file, f_file = _width_files(width_mm)
-        h, f = _load_pair(
-            h_file,
-            f_file,
-            expected_width_mm=width_mm,
-            expected_depth_mm=4,
-        )
-
-        x_true, true = _selected_profile(h["gx"], h["gy"], h["true_thickness"])
-        x_h, h_rec = _selected_profile(h["gx"], h["gy"], _final_harbut(h))
-        x_f, f_rec = _selected_profile(f["gx"], f["gy"], _final_fwi(f))
+        x_true, true = _profile(data, "true", i)
+        x_h, h_rec = _profile(data, "harbut", i)
+        x_f, f_rec = _profile(data, "fwi", i)
 
         ax.plot(x_true, true, linestyle=":", linewidth=1.0, color=colour)
         ax.plot(x_h, h_rec, linestyle="-", linewidth=1.35, color=colour)
@@ -257,12 +138,7 @@ def make_width_profiles_overlay_diagnostic() -> None:
 
 def make_width_profiles() -> None:
     """Fig. 1: one width-sweep centreline profile per panel, common axes."""
-    rows = _read_results_csv()
-    ratio_by_width = {
-        int(round(_float(r, "width_mm"))): _float(r, "w_over_lambda")
-        for r in rows
-        if r["case"].startswith("W")
-    }
+    data = load_width_results(WIDTH_FILE)
 
     fig, axes = plt.subplots(
         2,
@@ -274,24 +150,17 @@ def make_width_profiles() -> None:
     )
 
     for idx, (ax, width_mm) in enumerate(zip(axes.flat, WIDTHS_MM)):
-        h_file, f_file = _width_files(width_mm)
-        h, f = _load_pair(
-            h_file,
-            f_file,
-            expected_width_mm=width_mm,
-            expected_depth_mm=4,
-        )
-        x_true, true = _selected_profile(h["gx"], h["gy"], h["true_thickness"])
-        x_h, h_rec = _selected_profile(h["gx"], h["gy"], _final_harbut(h))
-        x_f, f_rec = _selected_profile(f["gx"], f["gy"], _final_fwi(f))
+        x_true, true = _profile(data, "true", idx)
+        x_h, h_rec = _profile(data, "harbut", idx)
+        x_f, f_rec = _profile(data, "fwi", idx)
 
         ax.plot(x_true, true, linestyle=":", linewidth=1.2, label="true")
         ax.plot(x_h, h_rec, linestyle="-", linewidth=1.35, label="HARBUT")
         ax.plot(x_f, f_rec, linestyle="--", linewidth=1.25, label="FWI")
-        ratio = ratio_by_width[width_mm]
-        ax.set_title(f"W={width_mm} mm ({ratio:.2f}$\\lambda_{{60}}$)")
+        ratio = float(data["widths_over_lambda"][idx])
+        panel = chr(ord("a") + idx)
+        ax.set_title(f"({panel}) W={width_mm} mm ({ratio:.2f}$\\lambda_{{60}}$)")
         ax.grid(True, alpha=0.2)
-        _panel_label(ax, f"({chr(ord('a') + idx)})")
 
     for ax in axes[-1, :]:
         ax.set_xlabel("x (mm)")
@@ -306,14 +175,12 @@ def make_width_profiles() -> None:
 
 
 def make_width_summary() -> None:
-    rows = [r for r in _read_results_csv() if r["case"].startswith("W")]
-    rows.sort(key=lambda r: _float(r, "width_mm"))
-
-    x = np.asarray([_float(r, "w_over_lambda") for r in rows])
-    h_recovery = np.asarray([_float(r, "h_recovery_pct") for r in rows])
-    f_recovery = np.asarray([_float(r, "f_recovery_pct") for r in rows])
-    h_rmse = np.asarray([_float(r, "h_rmse_mm") for r in rows])
-    f_rmse = np.asarray([_float(r, "f_rmse_mm") for r in rows])
+    data = load_width_results(WIDTH_FILE)
+    x = data["widths_over_lambda"]
+    h_recovery = 100 * data["harbut_recovered_depth_fraction"]
+    f_recovery = 100 * data["fwi_recovered_depth_fraction"]
+    h_rmse = 1e3 * data["harbut_rmse_m"]
+    f_rmse = 1e3 * data["fwi_rmse_m"]
 
     fig, axes = plt.subplots(2, 1, figsize=(6.6, 6.2), sharex=True, constrained_layout=True)
 
@@ -340,20 +207,13 @@ def make_depth_profiles() -> None:
     fig, ax = plt.subplots(figsize=(7.2, 4.8), constrained_layout=True)
     colours = plt.rcParams["axes.prop_cycle"].by_key()["color"]
     depth_handles = []
+    data = load_depth_results(DEPTH_FILE)
 
     for i, depth_mm in enumerate(DEPTHS_MM):
         colour = colours[i % len(colours)]
-        h_file, f_file = _depth_files(depth_mm)
-        h, f = _load_pair(
-            h_file,
-            f_file,
-            expected_width_mm=80,
-            expected_depth_mm=depth_mm,
-        )
-
-        x_true, true = _selected_profile(h["gx"], h["gy"], h["true_thickness"])
-        x_h, h_rec = _selected_profile(h["gx"], h["gy"], _final_harbut(h))
-        x_f, f_rec = _selected_profile(f["gx"], f["gy"], _final_fwi(f))
+        x_true, true = _profile(data, "true", i)
+        x_h, h_rec = _profile(data, "harbut", i)
+        x_f, f_rec = _profile(data, "fwi", i)
 
         ax.plot(x_true, true, linestyle=":", linewidth=1.0, color=colour)
         ax.plot(x_h, h_rec, linestyle="-", linewidth=1.4, color=colour)
@@ -380,14 +240,12 @@ def make_depth_profiles() -> None:
 
 
 def make_depth_summary() -> None:
-    rows = [r for r in _read_results_csv() if r["case"].startswith("D")]
-    rows.sort(key=lambda r: _float(r, "depth_mm"))
-
-    depth = np.asarray([_float(r, "depth_mm") for r in rows])
-    h_recovery = np.asarray([_float(r, "h_recovery_pct") for r in rows])
-    f_recovery = np.asarray([_float(r, "f_recovery_pct") for r in rows])
-    h_rmse = np.asarray([_float(r, "h_rmse_mm") for r in rows])
-    f_rmse = np.asarray([_float(r, "f_rmse_mm") for r in rows])
+    data = load_depth_results(DEPTH_FILE)
+    depth = data["depths_mm"]
+    h_recovery = 100 * data["harbut_recovered_depth_fraction"]
+    f_recovery = 100 * data["fwi_recovered_depth_fraction"]
+    h_rmse = 1e3 * data["harbut_rmse_m"]
+    f_rmse = 1e3 * data["fwi_rmse_m"]
 
     fig, axes = plt.subplots(2, 1, figsize=(6.2, 6.0), sharex=True, constrained_layout=True)
 
@@ -416,53 +274,21 @@ def _map_extent_mm(gx, gy):
 
 
 def make_three_blob() -> None:
-    h = _load(
-        H_THREE_FILE,
-        required=(
-            "gx",
-            "gy",
-            "true_thickness",
-            "final_thickness",
-            "blob_centres_m",
-            "blob_depths_m",
-            "reconstructed_blob_centre_thickness_m",
-            "rmse_history",
-        ),
-    )
-    f = _load(
-        F_THREE_FILE,
-        required=(
-            "gx",
-            "gy",
-            "true_thickness",
-            "final_thickness",
-            "blob_centres_m",
-            "blob_depths_m",
-            "reconstructed_blob_centre_thickness_m",
-            "rmse_mm",
-        ),
-    )
+    data = load_three_blob_results(THREE_FILE)
+    centres = data["defect_centres_m"]
+    depths = data["defect_depths_m"]
+    h_centres_mm = data["harbut_centre_thickness_m"] * 1e3
+    f_centres_mm = data["fwi_centre_thickness_m"] * 1e3
 
-    if not np.allclose(h["blob_centres_m"], f["blob_centres_m"], rtol=0.0, atol=1e-12):
-        raise ValueError("Three-blob HARBUT/FWI centres differ")
-    if not np.allclose(h["blob_depths_m"], f["blob_depths_m"], rtol=0.0, atol=1e-12):
-        raise ValueError("Three-blob HARBUT/FWI depths differ")
-
-    centres = np.asarray(h["blob_centres_m"], dtype=float)
-    depths = np.asarray(h["blob_depths_m"], dtype=float)
-    true_centres_mm = (NOMINAL_THICKNESS_M - depths) * 1e3
-    h_centres_mm = np.asarray(h["reconstructed_blob_centre_thickness_m"], dtype=float) * 1e3
-    f_centres_mm = np.asarray(f["reconstructed_blob_centre_thickness_m"], dtype=float) * 1e3
-
-    true_h = np.asarray(h["true_thickness"], dtype=float) * 1e3
-    h_map = np.asarray(h["final_thickness"], dtype=float) * 1e3
-    f_map = np.asarray(f["final_thickness"], dtype=float) * 1e3
+    true_h = data["true_thickness_m"] * 1e3
+    h_map = data["harbut_thickness_m"] * 1e3
+    f_map = data["fwi_thickness_m"] * 1e3
     analytical_true_min_mm = (NOMINAL_THICKNESS_M - float(np.max(depths))) * 1e3
     vmin = float(min(analytical_true_min_mm, np.nanmin(h_map), np.nanmin(f_map)))
     vmax = NOMINAL_THICKNESS_M * 1e3
 
-    h_rmse = float(np.asarray(h["rmse_history"])[-1] * 1e3)
-    f_rmse = float(np.asarray(f["rmse_mm"])[-1])
+    h_rmse = _scalar(data["harbut_rmse_m"]) * 1e3
+    f_rmse = _scalar(data["fwi_rmse_m"]) * 1e3
 
     fig = plt.figure(figsize=(10.0, 6.8), constrained_layout=True)
     gs = fig.add_gridspec(2, 3, height_ratios=(1.0, 0.72))
@@ -470,9 +296,9 @@ def make_three_blob() -> None:
     ax_centres = fig.add_subplot(gs[1, :])
 
     map_data = (
-        (axes[0], h["gx"], h["gy"], true_h, "True thickness"),
-        (axes[1], h["gx"], h["gy"], h_map, f"HARBUT   RMSE={h_rmse:.3f} mm"),
-        (axes[2], f["gx"], f["gy"], f_map, f"FWI   RMSE={f_rmse:.3f} mm"),
+        (axes[0], data["true_x_m"], data["true_y_m"], true_h, "True thickness"),
+        (axes[1], data["harbut_x_m"], data["harbut_y_m"], h_map, f"HARBUT   RMSE={h_rmse:.3f} mm"),
+        (axes[2], data["fwi_x_m"], data["fwi_y_m"], f_map, f"FWI   RMSE={f_rmse:.3f} mm"),
     )
 
     image = None
@@ -486,7 +312,32 @@ def make_three_blob() -> None:
             interpolation="nearest",
             aspect="equal",
         )
-        ax.plot(centres[:, 0] * 1e3, centres[:, 1] * 1e3, "+", markersize=6, markeredgewidth=1.0)
+        centre_x = centres[:, 0] * 1e3
+        centre_y = centres[:, 1] * 1e3
+        ax.plot(
+            centre_x, centre_y, "+", color="black", markersize=8,
+            markeredgewidth=2.4, linestyle="none",
+        )
+        ax.plot(
+            centre_x, centre_y, "+", color="white", markersize=8,
+            markeredgewidth=1.25, linestyle="none",
+        )
+        for blob_index, (x_mm, y_mm) in enumerate(zip(centre_x, centre_y), start=1):
+            label = ax.annotate(
+                str(blob_index),
+                xy=(x_mm, y_mm),
+                xytext=(6, 6),
+                textcoords="offset points",
+                color="white",
+                fontsize=8,
+                fontweight="bold",
+                ha="left",
+                va="bottom",
+            )
+            label.set_path_effects([
+                path_effects.Stroke(linewidth=2.0, foreground="black"),
+                path_effects.Normal(),
+            ])
         ax.set_xlim(-MAP_HALF_WIDTH_MM, MAP_HALF_WIDTH_MM)
         ax.set_ylim(-MAP_HALF_WIDTH_MM, MAP_HALF_WIDTH_MM)
         ax.set_title(title)
@@ -519,58 +370,6 @@ def make_three_blob() -> None:
 
 
 
-def report_three_blob_harbut_convergence() -> None:
-    """Print and save a convergence diagnostic for the frozen three-blob HARBUT run.
-
-    This does not create a paper figure.  It is a provenance/checking diagnostic so
-    that the weak structure visible in the final three-blob reconstruction cannot
-    be mistaken for an unconverged iterative solution.
-    """
-    d = _load(
-        H_THREE_FILE,
-        required=("thickness_stages", "analysis_mask", "q_history", "rmse_history"),
-    )
-    stages = np.asarray(d["thickness_stages"], dtype=float)
-    mask = np.asarray(d["analysis_mask"], dtype=bool)
-    q = np.asarray(d["q_history"], dtype=float)
-    rmse_mm = np.asarray(d["rmse_history"], dtype=float) * 1e3
-
-    if stages.ndim != 3 or stages.shape[0] != q.size or q.size != rmse_mm.size:
-        raise ValueError("Unexpected three-blob HARBUT convergence-array shapes")
-    if mask.shape != stages.shape[1:]:
-        raise ValueError("Three-blob HARBUT analysis mask has the wrong shape")
-
-    rows = []
-    for i in range(stages.shape[0]):
-        if i == 0:
-            rms_change_mm = np.nan
-            max_change_mm = np.nan
-        else:
-            delta = stages[i] - stages[i - 1]
-            rms_change_mm = float(np.sqrt(np.mean(delta[mask] ** 2)) * 1e3)
-            max_change_mm = float(np.max(np.abs(delta[mask])) * 1e3)
-        rows.append((i + 1, q[i], rmse_mm[i], rms_change_mm, max_change_mm))
-
-    print("\nThree-blob HARBUT convergence diagnostic")
-    print("stage       Q          RMSE (mm)    RMS change (mm)   max change (mm)")
-    for stage, q_i, rmse_i, rms_i, max_i in rows:
-        q_text = "---" if stage == 1 or not np.isfinite(q_i) else f"{q_i:10.4g}"
-        rms_text = "---" if not np.isfinite(rms_i) else f"{rms_i:9.5f}"
-        max_text = "---" if not np.isfinite(max_i) else f"{max_i:9.5f}"
-        print(f"{stage:5d}   {q_text:>10s}   {rmse_i:9.5f}      {rms_text:>9s}        {max_text:>9s}")
-
-    diagnostic_root = FIGURE_ROOT / "diagnostics"
-    diagnostic_root.mkdir(parents=True, exist_ok=True)
-    csv_file = diagnostic_root / "three_blob_harbut_convergence.csv"
-    with csv_file.open("w", newline="") as out:
-        writer = csv.writer(out)
-        writer.writerow(
-            ["stage", "q", "rmse_mm", "rms_stage_change_mm", "max_stage_change_mm"]
-        )
-        writer.writerows(rows)
-    print(f"Saved {csv_file.relative_to(ROOT)}")
-
-
 def make_runtime() -> None:
     """Fig. 6: systematic width-sweep timings and representative three-blob cost.
 
@@ -578,34 +377,23 @@ def make_runtime() -> None:
     Panel (b) treats the three-blob timings as three categorical alternatives and
     therefore uses unconnected points.
     """
-    rows = _read_results_csv()
-    width_rows = [r for r in rows if r["case"].startswith("W")]
-    width_rows.sort(key=lambda r: _float(r, "width_mm"))
-
-    h_three = _load(
-        H_THREE_FILE,
-        required=("harbut_wall_time_history_s", "tft_wall_time_s"),
-    )
-    f_three = _load(
-        F_THREE_FILE,
-        required=("stage_wall_time_s",),
-    )
-
-    h_three_s = float(np.sum(np.asarray(h_three["harbut_wall_time_history_s"], dtype=float)))
-    tft_three_s = _scalar(h_three["tft_wall_time_s"])
+    width = load_width_results(WIDTH_FILE)
+    three = load_three_blob_results(THREE_FILE)
+    h_three_s = _scalar(three["harbut_time_s"])
+    tft_three_s = _scalar(three["tft_time_s"])
     combined_three_s = h_three_s + tft_three_s
-    f_three_s = float(np.sum(np.asarray(f_three["stage_wall_time_s"], dtype=float)))
+    f_three_s = _scalar(three["fwi_time_s"])
 
     colours = plt.rcParams["axes.prop_cycle"].by_key()["color"]
     method_colours = colours[:3]
 
     fig, axes = plt.subplots(1, 2, figsize=(9.2, 4.2), sharey=True, constrained_layout=True)
 
-    x = np.arange(len(width_rows), dtype=float)
-    width_labels = [f"{_float(r, 'width_mm'):.0f}" for r in width_rows]
-    h_time = np.asarray([_float(r, "h_time_s") for r in width_rows])
-    tft_time = np.asarray([_float(r, "tft_time_s") for r in width_rows])
-    f_time = np.asarray([_float(r, "f_time_s") for r in width_rows])
+    x = np.arange(width["widths_mm"].size, dtype=float)
+    width_labels = [f"{value:.0f}" for value in width["widths_mm"]]
+    h_time = width["harbut_time_s"]
+    tft_time = width["tft_time_s"]
+    f_time = width["fwi_time_s"]
 
     axes[0].semilogy(
         x, h_time, marker="o", color=method_colours[0], label="iterative HARBUT"
@@ -620,8 +408,17 @@ def make_runtime() -> None:
     axes[0].set_xlabel("Hann width, W (mm)")
     axes[0].set_ylabel("wall-clock time (s)")
     axes[0].grid(True, which="both", alpha=0.2)
-    axes[0].legend(frameon=False, loc="upper left")
-    _panel_label(axes[0], "(a)")
+    axes[0].legend(
+        frameon=True,
+        facecolor="white",
+        edgecolor="none",
+        framealpha=0.92,
+        loc="upper left",
+    )
+    axes[0].text(
+        0.99, 0.99, "(a)", transform=axes[0].transAxes,
+        ha="right", va="top", fontweight="bold",
+    )
 
     # The three timings below are categorical alternatives for the same
     # representative non-axisymmetric problem, not samples from an ordered
@@ -651,14 +448,15 @@ def make_runtime() -> None:
             return f"{seconds / 60.0:.1f} min"
         return f"{seconds:.2f} s"
 
-    for x_i, time_i in zip(blob_x, blob_times):
+    for index, (x_i, time_i) in enumerate(zip(blob_x, blob_times)):
+        below_marker = index == 2
         axes[1].annotate(
             format_time(float(time_i)),
             xy=(x_i, time_i),
-            xytext=(0, 8),
+            xytext=(0, -10 if below_marker else 8),
             textcoords="offset points",
             ha="center",
-            va="bottom",
+            va="top" if below_marker else "bottom",
             fontsize=8,
         )
 
@@ -688,9 +486,6 @@ def main() -> None:
     make_depth_summary()
     make_three_blob()
     make_runtime()
-
-    # Validation/provenance diagnostic only; no extra paper figure is made.
-    report_three_blob_harbut_convergence()
 
     print("\nDone.")
 
