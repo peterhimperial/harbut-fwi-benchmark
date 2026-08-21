@@ -113,3 +113,7 @@ Future timing/provenance captures should use
 benchmark, HARBUT, eikonal-solver and acoustic-fwi. Existing entries in
 `RESULTS_PROVENANCE.txt` pre-date explicit eikonal commit capture and are kept
 unchanged.
+
+Public package releases and reproducibility revisions are recorded separately
+in `SOFTWARE_VERSIONS.md`. `RESULTS_PROVENANCE.txt` remains the historical
+record of the exact revisions used for the completed production calculations.

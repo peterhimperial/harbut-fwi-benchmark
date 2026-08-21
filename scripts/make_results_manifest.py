@@ -126,7 +126,11 @@ def main():
         "and provenance record."
     )
     lines.append("")
-    lines.append("## Provenance")
+    lines.append("## Production-run provenance")
+    lines.append("")
+    lines.append(
+        "See `SOFTWARE_VERSIONS.md` for the corresponding public reproducibility versions."
+    )
     lines.append("")
     lines.append(f"- Benchmark: `{benchmark_commit}`")
     lines.append(f"- acoustic-fwi: `{fwi_commit}`")

@@ -2,11 +2,14 @@
 
 Generated automatically from the frozen NPZ results, production logs and provenance record.
 
-## Provenance
+## Production-run provenance
+
+See `SOFTWARE_VERSIONS.md` for the corresponding public reproducibility versions.
 
 - Benchmark: `24f5541e2db80fc62d992fd7ab978ec702ef2255`
 - acoustic-fwi: `ebd579a702ee4571d1c04b8ba01dda8e9dc5ff1e`
 - harbut: `f304453322f9ce138d48306e7146814b9e64b521`
+- eikonal-solver: `UNKNOWN`
 - Timing machine: `workstation A`
 - Full hardware record: `timing_workstation_a_system.txt`
 
