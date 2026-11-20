@@ -10,6 +10,12 @@ data/measurements/*.optimised.npz
 # Full non-axisymmetric processed FE acquisition is released separately.
 data/measurements/three_blob.npz
 
+# Echo acquisition and raw run logs are archived privately.
+data/measurements/echo.npz
+/echo_comparison.log
+/echo_fwi.log
+/echo_fetch.log
+
 *.pogo-inp
 *.pogo-block
 *.pogo-hist
