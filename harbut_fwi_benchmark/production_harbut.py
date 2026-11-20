@@ -39,13 +39,12 @@ from harbut_fwi_benchmark.brt_background import (
 )
 from harbut_fwi_benchmark.axisymmetry import axisymmetric_profile, expand_circulant_profile
 from harbut_fwi_benchmark.case import DEFAULT_CASE, remaining_thickness_xy, tomography_grid
+from harbut_fwi_benchmark.fwi_data import calibrate_homogeneous_paths
 from harbut_fwi_benchmark.harbut_data import (
-    calibrate_fe_to_incident,
     complex_relative_rms,
     convergence_q,
     homogeneous_incident_field,
     near_pair_taper,
-    pair_distances,
 )
 from harbut_fwi_benchmark.measurements import load_measurements
 
@@ -307,12 +306,13 @@ def _run_tft(
 
 def _run_harbut_case(
     width_mm: int,
-    total_fe: np.ndarray,
+    calibrated_total: np.ndarray,
     group_delay: np.ndarray,
     array_xy: np.ndarray,
     calibrated_homogeneous: np.ndarray,
     theoretical_incident: np.ndarray,
-    alpha: complex,
+    calibration_factor: np.ndarray,
+    calibration_valid: np.ndarray,
     data_taper: np.ndarray,
     calibration_error: float,
     *,
@@ -362,7 +362,6 @@ def _run_harbut_case(
         background_thickness, thickness_curve, phase_curve
     )
 
-    calibrated_total = alpha * np.asarray(total_fe, dtype=np.complex128)
     harbut_data = calibrated_total * data_taper
     harbut_data[~np.isfinite(harbut_data)] = 0.0
 
@@ -508,7 +507,8 @@ def _run_harbut_case(
         brt_arrival_threshold=np.asarray(DEFAULT_CASE.brt_arrival_threshold),
         calibrated_homogeneous=calibrated_homogeneous,
         theoretical_incident=theoretical_incident,
-        calibration_alpha=np.asarray(alpha),
+        calibration_factor=calibration_factor,
+        calibration_valid=calibration_valid,
         calibration_relative_rms=np.asarray(calibration_error),
         output_taper=output_taper,
         analysis_mask=analysis_mask,
@@ -613,21 +613,6 @@ def run_axisymmetric_cases(
     theoretical_incident = homogeneous_incident_field(
         array_xy, array_xy, HARBUT_FREQUENCY, cp0
     )
-    distance = pair_distances(array_xy, array_xy)
-    calibration_mask = (
-        (distance >= NEAR_OUTER_DISTANCE)
-        & np.isfinite(theoretical_incident)
-        & np.isfinite(homogeneous)
-    )
-    calibrated_homogeneous, _, alpha = calibrate_fe_to_incident(
-        homogeneous,
-        homogeneous,
-        theoretical_incident,
-        calibration_mask,
-    )
-    calibration_error = complex_relative_rms(
-        calibrated_homogeneous, theoretical_incident, calibration_mask
-    )
     data_taper = near_pair_taper(
         array_xy,
         array_xy,
@@ -638,11 +623,6 @@ def run_axisymmetric_cases(
     print(
         f"60 kHz iterative-HARBUT width sweep; cp0={cp0:.3f} m/s, "
         f"lambda={wavelength*1e3:.3f} mm"
-    )
-    print(
-        "Common homogeneous calibration: "
-        f"|alpha|={abs(alpha):.6e}, phase={np.angle(alpha):.6f} rad, "
-        f"complex RMS={calibration_error:.3e}"
     )
     print(f"Widths: {', '.join(str(w) for w in widths_mm)} mm")
 
@@ -699,26 +679,38 @@ def run_axisymmetric_cases(
             DEFAULT_CASE,
             defect_width=width_mm * 1e-3,
             defect_depth=defect_depth,
-            truth_evaluator=truth_evaluator,
-            output_root=output_root,
-            minimum_thickness=minimum_thickness,
-            tft_thickness_bounds=tft_thickness_bounds,
-            k_limits=k_limits,
         )
         straight_ray_delay = _straight_ray_delay_matrix(
             case, array_xy, thickness_bounds=tft_thickness_bounds
         )
 
+        calibrated_homogeneous, calibrated_defect, q, valid = calibrate_homogeneous_paths(
+            homogeneous, defect, theoretical_incident, data_taper > 0
+        )
+        calibration_error = complex_relative_rms(
+            calibrated_homogeneous, theoretical_incident, valid
+        )
+        print(
+            f"  path calibration: {np.count_nonzero(valid)} pairs, "
+            f"complex RMS={calibration_error:.3e}"
+        )
         result = _run_harbut_case(
             width_mm,
-            defect,
+            calibrated_defect,
             tft_delay,
             array_xy,
             calibrated_homogeneous,
             theoretical_incident,
-            alpha,
+            q,
+            valid,
             data_taper,
             calibration_error,
+            defect_depth=defect_depth,
+            truth_evaluator=truth_evaluator,
+            output_root=output_root,
+            minimum_thickness=minimum_thickness,
+            tft_thickness_bounds=tft_thickness_bounds,
+            k_limits=k_limits,
             brt_threshold_delay=brt_delay,
             brt_straight_ray_delay=straight_ray_delay,
         )

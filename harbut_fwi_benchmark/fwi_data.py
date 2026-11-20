@@ -1,4 +1,4 @@
-"""Data calibration helpers for the acoustic-FWI benchmark."""
+"""Shared homogeneous path calibration for HARBUT and acoustic FWI."""
 
 from __future__ import annotations
 
@@ -13,12 +13,12 @@ def calibrate_homogeneous_paths(
     *,
     relative_floor: float = 1e-12,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Apply Rao-style source--receiver-wise homogeneous FE-to-FD calibration.
+    """Apply Rao-style calibration using the homogeneous inversion model.
 
     The calibration factor is evaluated independently for each usable acquisition
     pair as ``Q = acoustic_homogeneous / fe_homogeneous``.  Applying the same Q to
-    the defect/observed FE data removes the homogeneous FE/FD propagation and
-    transduction mismatch before FWI.
+    the defect/observed FE data removes the homogeneous propagation and
+    transduction mismatch before inversion.
 
     Returns
     -------
@@ -63,8 +63,15 @@ def calibrate_homogeneous_paths(
     q = np.full(fe_homogeneous.shape, np.nan + 1j * np.nan, dtype=np.complex128)
     q[valid] = acoustic_homogeneous[valid] / fe_homogeneous[valid]
 
-    calibrated_homogeneous = np.zeros(fe_homogeneous.shape, dtype=np.complex128)
-    calibrated_data = np.zeros(fe_data.shape, dtype=np.complex128)
-    calibrated_homogeneous[valid] = q[valid] * fe_homogeneous[valid]
-    calibrated_data[valid] = q[valid] * fe_data[valid]
+    calibrated_homogeneous = apply_path_calibration(fe_homogeneous, q, valid)
+    calibrated_data = apply_path_calibration(fe_data, q, valid)
     return calibrated_homogeneous, calibrated_data, q, valid
+
+
+def apply_path_calibration(
+    fe_data: np.ndarray, q: np.ndarray, valid: np.ndarray
+) -> np.ndarray:
+    """Apply complex path factors and zero excluded receiver-source pairs."""
+    calibrated = np.zeros(q.shape, dtype=np.complex128)
+    calibrated[valid] = q[valid] * fe_data[valid]
+    return calibrated

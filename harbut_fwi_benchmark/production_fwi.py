@@ -17,6 +17,7 @@ import numpy as np
 
 from acoustic_fwi import AcousticFWI, FWIConfig, Grid2D
 from .case import DEFAULT_CASE, remaining_thickness_xy
+from .fwi_data import apply_path_calibration
 from .fwi_reporting import stage_converged as reconstruction_converged
 from .harbut_data import near_pair_taper
 from .measurements import load_measurements
@@ -105,11 +106,7 @@ def _run_case(
     weights_by_frequency: dict[float, np.ndarray] = {}
     for i, frequency in enumerate(FREQUENCIES):
         valid = calibration_valid[i]
-        observed = np.zeros(
-            (DEFAULT_CASE.n_transducers, DEFAULT_CASE.n_transducers),
-            dtype=np.complex128,
-        )
-        observed[valid] = calibration_q[i][valid] * defect[i][valid]
+        observed = apply_path_calibration(defect[i], calibration_q[i], valid)
         weights = base_weights.copy()
         weights[~valid] = 0.0
         observed_by_frequency[float(frequency)] = observed
