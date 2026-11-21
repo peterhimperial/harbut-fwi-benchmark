@@ -12,9 +12,9 @@ data/measurements/three_blob.npz
 
 # Echo acquisition and raw run logs are archived privately.
 data/measurements/echo.npz
-/echo_comparison.log
-/echo_fwi.log
-/echo_fetch.log
+/*.log
+/local/
+/paper-output/
 
 *.pogo-inp
 *.pogo-block

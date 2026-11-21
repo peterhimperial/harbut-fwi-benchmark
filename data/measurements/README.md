@@ -27,12 +27,14 @@ Axisymmetric width/depth and homogeneous files store one source column. Offset
 matrix after applying the existing reciprocity average. `three_blob.npz` stores
 all 256 receiver and all 256 source columns without symmetrisation.
 
-Expected production layout is `homogeneous.npz`, `width/wXXX_d4.npz`,
-`depth/w080_dX.npz`, and `three_blob.npz`. Generate these from existing raw
-histories with `tools/pogo/extract_measurements.py` on a PogoPy-enabled machine.
+The homogeneous and Hann width (`width/wXXX_d4.npz`) and depth
+(`depth/w080_dX.npz`) measurements are included. Upstream histories can be
+converted with `tools/pogo/extract_measurements.py` on a PogoPy-enabled machine.
 
-The full non-axisymmetric `three_blob.npz` is approximately 71 MB after
-lossless NPZ compression and is deliberately excluded from ordinary Git. It
-will be distributed as a separate processed measurement dataset for the paper
-release. No public archive URL or DOI has yet been assigned. Reconstruction
-code continues to expect it at `data/measurements/three_blob.npz`.
+The full three-blob acquisition (about 71 MB compressed) and Echo acquisition
+are absent from Git. Their reconstruction scripts expect them at
+`data/measurements/three_blob.npz` and `data/measurements/echo.npz`,
+respectively. Echo also requires
+`data/pogo/echo/full/a0_50k_echo_full_truth.mat`. All seven manuscript figures
+can be regenerated from the included paper snapshot without these extra
+acquisitions or truth files.

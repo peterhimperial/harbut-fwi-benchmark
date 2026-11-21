@@ -121,6 +121,9 @@ def main():
     lines = []
     lines.append("# Frozen HARBUT–FWI benchmark results")
     lines.append("")
+    lines.append("Historical baseline for the earlier scalar-calibrated HARBUT and three-blob runs.")
+    lines.append("The current manuscript uses the [paper figure snapshot](data/paper_results/README.md).")
+    lines.append("")
     lines.append(
         "Generated automatically from the frozen NPZ results, production logs "
         "and provenance record."

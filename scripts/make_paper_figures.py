@@ -13,6 +13,7 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import FormatStrFormatter
 
 
+PAPER_INPUTS = Path("data/paper_results/figure_inputs.npz")
 WIDTHS = (30, 40, 50, 60, 70, 80, 100, 120)
 DEPTHS = (2, 4, 6)
 METHODS = ("True", "HARBUT", "FWI")
@@ -110,9 +111,8 @@ def read_saved_runs(root):
     hann = read_table(frozen / "hann_historical_timings.csv")
     hann.pop("host", None)
     hann["workstation"] = np.full(hann["width_mm"].size, "A")
-    # The published Echo sampling is frozen verbatim, including the grid and profile.
-    with np.load(frozen / "echo_figure_inputs.npz", allow_pickle=False) as archive:
-        echo = dict(archive)
+    # Reuse the exact published Echo sampling and recorded timings.
+    echo = load_snapshot(root / PAPER_INPUTS)["echo"]
     return {
         "width": read_sweep(frozen / "width_sweep.npz", comparison, slice(8), processed, width_sweep=True),
         "depth": read_sweep(frozen / "depth_sweep.npz", comparison, [8, 5, 9], processed, width_sweep=False),
@@ -430,16 +430,18 @@ def generate(data, out):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path, help="Directory for figures, tables and input snapshot")
-    parser.add_argument("--inputs", type=Path, help="Use a previously exported figure_inputs.npz snapshot")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--inputs", type=Path, help="Use a previously exported figure_inputs.npz snapshot")
+    source.add_argument("--saved-runs", action="store_true", help="Read the local per-path Hann run outputs")
     args = parser.parse_args(argv)
     here = Path(__file__).resolve().parent
-    snapshot = here / "figure_inputs.npz"
-    if args.inputs is not None:
-        data = load_snapshot(args.inputs)
-    elif snapshot.is_file():
-        data = load_snapshot(snapshot)
+    root = here.parent
+    if args.saved_runs:
+        data = read_saved_runs(root)
     else:
-        data = read_saved_runs(here.parent)
+        portable = here / PAPER_INPUTS.name
+        snapshot = args.inputs or (portable if portable.is_file() else root / PAPER_INPUTS)
+        data = load_snapshot(snapshot)
     generate(data, args.out)
 
 

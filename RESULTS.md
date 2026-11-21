@@ -1,5 +1,8 @@
 # Frozen HARBUT–FWI benchmark results
 
+Historical baseline for the earlier scalar-calibrated HARBUT and three-blob runs.
+The current manuscript uses the [paper figure snapshot](data/paper_results/README.md).
+
 Generated automatically from the frozen NPZ results, production logs and provenance record.
 
 ## Production-run provenance
