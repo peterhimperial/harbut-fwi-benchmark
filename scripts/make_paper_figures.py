@@ -1,493 +1,447 @@
-#!/usr/bin/env python3
-"""Generate the paper figures from the frozen HARBUT/FWI benchmark outputs.
+"""Regenerate the v1.9 paper figures and tables from saved arrays."""
 
-This script is deliberately read-only with respect to benchmark data. It does
-not run Pogo, TFT, HARBUT or FWI. It reads only the stable publication-facing
-NPZ files under ``data/paper_results`` and writes the six publication figures
-to ``paper/figures``.
-
-Spatial convention throughout the benchmark is x,y:
-    field[ix, iy]
-so map display uses field.T to put x on the horizontal axis and y on the
-vertical axis.
-"""
-
-from __future__ import annotations
-
+import argparse
+import csv
 from pathlib import Path
 
-import matplotlib.pyplot as plt
-from matplotlib.lines import Line2D
-import matplotlib.patheffects as path_effects
+import matplotlib as mpl
 import numpy as np
+from matplotlib import font_manager
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.colors import ListedColormap
+from matplotlib.figure import Figure
+from matplotlib.ticker import FormatStrFormatter
 
-from harbut_fwi_benchmark.paper_results import (
-    load_depth_results,
-    load_three_blob_results,
-    load_width_results,
-    profile_for_case,
+
+WIDTHS = (30, 40, 50, 60, 70, 80, 100, 120)
+DEPTHS = (2, 4, 6)
+METHODS = ("True", "HARBUT", "FWI")
+COLOURS = ("#1f77b4", "#ff7f0e", "#2ca02c")
+STEMS = (
+    "fig01_width_profiles", "fig02_width_summary", "fig03_depth_profiles",
+    "fig04_depth_summary", "fig05_echo_maps", "fig06_echo_profile", "fig07_runtime",
 )
-
-
-ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / "data" / "paper_results"
-FIGURE_ROOT = ROOT / "paper" / "figures"
-
-WIDTHS_MM = (30, 40, 50, 60, 70, 80, 100, 120)
-DEPTHS_MM = (2, 4, 6)
-NOMINAL_THICKNESS_M = 10e-3
-PROFILE_HALF_WIDTH_M = 0.15
-MAP_HALF_WIDTH_MM = 200.0
-
-WIDTH_FILE = DATA / "width_sweep.npz"
-DEPTH_FILE = DATA / "depth_sweep.npz"
-THREE_FILE = DATA / "three_blob.npz"
-
-
-plt.rcParams.update(
-    {
-        "font.size": 9.0,
-        "axes.labelsize": 9.0,
-        "axes.titlesize": 9.0,
-        "legend.fontsize": 8.0,
-        "xtick.labelsize": 8.0,
-        "ytick.labelsize": 8.0,
-        "pdf.fonttype": 42,
-        "ps.fonttype": 42,
-    }
+ACCURACY_COLUMNS = (
+    "width_mm", "depth_mm", "harbut_centre_mm", "fwi_centre_mm",
+    "harbut_recovery_pct", "fwi_recovery_pct", "harbut_rmse_mm", "fwi_rmse_mm",
 )
+ECHO_METRICS = (
+    "loss_at_true_deepest_mm", "maximum_footprint_loss_mm", "area_over_1mm_mm2",
+    "area_over_2mm_mm2", "area_over_3mm_mm2", "whole_field_rmse_mm",
+)
+PROFILE_COLUMNS = ("width_mm", "depth_mm", "method", "x_mm", "thickness_mm")
 
 
-def _scalar(value) -> float:
-    return float(np.asarray(value).reshape(()))
+def read_table(path):
+    with path.open(newline="", encoding="utf-8") as stream:
+        rows = csv.reader(stream)
+        names = next(rows)
+        return {
+            key: np.asarray(values, dtype=str if key in {"method", "host", "workstation"} else float)
+            for key, values in zip(names, zip(*rows, strict=True), strict=True)
+        }
 
 
-def _save(fig: plt.Figure, stem: str) -> None:
-    FIGURE_ROOT.mkdir(parents=True, exist_ok=True)
-    pdf = FIGURE_ROOT / f"{stem}.pdf"
-    png = FIGURE_ROOT / f"{stem}.png"
-    fig.savefig(pdf, bbox_inches="tight")
-    fig.savefig(png, dpi=240, bbox_inches="tight")
-    plt.close(fig)
-    print(f"Saved {pdf.relative_to(ROOT)}")
-    print(f"Saved {png.relative_to(ROOT)}")
+def require_equal(actual, expected, label):
+    if not np.array_equal(actual, expected):
+        raise ValueError(f"{label}: expected {expected}, got {actual}")
 
 
-def _panel_label(ax, label: str) -> None:
-    ax.text(
-        0.01,
-        0.99,
-        label,
-        transform=ax.transAxes,
-        ha="left",
-        va="top",
-        fontweight="bold",
-    )
-
-
-def _profile(data, method, index):
-    x, profile = profile_for_case(data, method, index)
-    return x * 1e3, profile * 1e3
-
-
-def make_width_profiles_overlay_diagnostic() -> None:
-    """Optional diagnostic: all width-sweep centreline profiles on one axes.
-
-    This is retained for comparison, but is not part of the default paper figure set.
-    """
-    fig, ax = plt.subplots(figsize=(7.2, 4.8), constrained_layout=True)
-    colours = plt.rcParams["axes.prop_cycle"].by_key()["color"]
-    data = load_width_results(WIDTH_FILE)
-
-    width_handles = []
-    for i, width_mm in enumerate(WIDTHS_MM):
-        colour = colours[i % len(colours)]
-        x_true, true = _profile(data, "true", i)
-        x_h, h_rec = _profile(data, "harbut", i)
-        x_f, f_rec = _profile(data, "fwi", i)
-
-        ax.plot(x_true, true, linestyle=":", linewidth=1.0, color=colour)
-        ax.plot(x_h, h_rec, linestyle="-", linewidth=1.35, color=colour)
-        ax.plot(x_f, f_rec, linestyle="--", linewidth=1.2, color=colour)
-        width_handles.append(Line2D([0], [0], color=colour, lw=1.5, label=f"{width_mm} mm"))
-
-    method_handles = [
-        Line2D([0], [0], color="black", linestyle=":", lw=1.1, label="true"),
-        Line2D([0], [0], color="black", linestyle="-", lw=1.4, label="HARBUT"),
-        Line2D([0], [0], color="black", linestyle="--", lw=1.2, label="FWI"),
-    ]
-
-    ax.set_xlabel("position, x (mm)")
-    ax.set_ylabel("remaining thickness (mm)")
-    ax.set_xlim(-PROFILE_HALF_WIDTH_M * 1e3, PROFILE_HALF_WIDTH_M * 1e3)
-    ax.set_ylim(5.5, 10.15)
-    ax.grid(True, alpha=0.2)
-
-    first_legend = ax.legend(
-        handles=width_handles,
-        title="Hann width, W",
-        ncol=2,
-        loc="lower right",
-        frameon=False,
-    )
-    ax.add_artist(first_legend)
-    ax.legend(handles=method_handles, loc="lower left", frameon=False)
-
-    _save(fig, "diagnostic_width_profiles_overlay")
-
-
-def make_width_profiles() -> None:
-    """Fig. 1: one width-sweep centreline profile per panel, common axes."""
-    data = load_width_results(WIDTH_FILE)
-
-    fig, axes = plt.subplots(
-        2,
-        4,
-        figsize=(9.0, 5.2),
-        sharex=True,
-        sharey=True,
-        constrained_layout=True,
-    )
-
-    for idx, (ax, width_mm) in enumerate(zip(axes.flat, WIDTHS_MM)):
-        x_true, true = _profile(data, "true", idx)
-        x_h, h_rec = _profile(data, "harbut", idx)
-        x_f, f_rec = _profile(data, "fwi", idx)
-
-        ax.plot(x_true, true, linestyle=":", linewidth=1.2, label="true")
-        ax.plot(x_h, h_rec, linestyle="-", linewidth=1.35, label="HARBUT")
-        ax.plot(x_f, f_rec, linestyle="--", linewidth=1.25, label="FWI")
-        ratio = float(data["widths_over_lambda"][idx])
-        panel = chr(ord("a") + idx)
-        ax.set_title(f"({panel}) W={width_mm} mm ({ratio:.2f}$\\lambda_{{60}}$)")
-        ax.grid(True, alpha=0.2)
-
-    for ax in axes[-1, :]:
-        ax.set_xlabel("x (mm)")
-    for ax in axes[:, 0]:
-        ax.set_ylabel("remaining thickness (mm)")
-    for ax in axes.flat:
-        ax.set_xlim(-PROFILE_HALF_WIDTH_M * 1e3, PROFILE_HALF_WIDTH_M * 1e3)
-        ax.set_ylim(5.5, 10.15)
-    axes[0, 0].legend(frameon=False, loc="lower left")
-
-    _save(fig, "fig01_width_profiles")
-
-
-def make_width_summary() -> None:
-    data = load_width_results(WIDTH_FILE)
-    x = data["widths_over_lambda"]
-    h_recovery = 100 * data["harbut_recovered_depth_fraction"]
-    f_recovery = 100 * data["fwi_recovered_depth_fraction"]
-    h_rmse = 1e3 * data["harbut_rmse_m"]
-    f_rmse = 1e3 * data["fwi_rmse_m"]
-
-    fig, axes = plt.subplots(2, 1, figsize=(6.6, 6.2), sharex=True, constrained_layout=True)
-
-    axes[0].plot(x, h_recovery, marker="o", label="HARBUT")
-    axes[0].plot(x, f_recovery, marker="s", label="FWI")
-    axes[0].axhline(100.0, linestyle=":", linewidth=1.0)
-    axes[0].set_ylabel("recovered wall-loss depth (%)")
-    axes[0].set_ylim(0.0, 105.0)
-    axes[0].legend(frameon=False)
-    axes[0].grid(True, alpha=0.2)
-    _panel_label(axes[0], "(a)")
-
-    axes[1].plot(x, h_rmse, marker="o", label="HARBUT")
-    axes[1].plot(x, f_rmse, marker="s", label="FWI")
-    axes[1].set_xlabel(r"Hann width, $W/\lambda_{60}$")
-    axes[1].set_ylabel("thickness RMSE (mm)")
-    axes[1].grid(True, alpha=0.2)
-    _panel_label(axes[1], "(b)")
-
-    _save(fig, "fig02_width_summary")
-
-
-def make_depth_profiles() -> None:
-    fig, ax = plt.subplots(figsize=(7.2, 4.8), constrained_layout=True)
-    colours = plt.rcParams["axes.prop_cycle"].by_key()["color"]
-    depth_handles = []
-    data = load_depth_results(DEPTH_FILE)
-
-    for i, depth_mm in enumerate(DEPTHS_MM):
-        colour = colours[i % len(colours)]
-        x_true, true = _profile(data, "true", i)
-        x_h, h_rec = _profile(data, "harbut", i)
-        x_f, f_rec = _profile(data, "fwi", i)
-
-        ax.plot(x_true, true, linestyle=":", linewidth=1.0, color=colour)
-        ax.plot(x_h, h_rec, linestyle="-", linewidth=1.4, color=colour)
-        ax.plot(x_f, f_rec, linestyle="--", linewidth=1.25, color=colour)
-        depth_handles.append(Line2D([0], [0], color=colour, lw=1.5, label=f"D={depth_mm} mm"))
-
-    method_handles = [
-        Line2D([0], [0], color="black", linestyle=":", lw=1.1, label="true"),
-        Line2D([0], [0], color="black", linestyle="-", lw=1.4, label="HARBUT"),
-        Line2D([0], [0], color="black", linestyle="--", lw=1.2, label="FWI"),
-    ]
-
-    ax.set_xlabel("position, x (mm)")
-    ax.set_ylabel("remaining thickness (mm)")
-    ax.set_xlim(-PROFILE_HALF_WIDTH_M * 1e3, PROFILE_HALF_WIDTH_M * 1e3)
-    ax.set_ylim(3.5, 10.2)
-    ax.grid(True, alpha=0.2)
-
-    first_legend = ax.legend(handles=depth_handles, loc="lower right", frameon=False)
-    ax.add_artist(first_legend)
-    ax.legend(handles=method_handles, loc="lower left", frameon=False)
-
-    _save(fig, "fig03_depth_profiles")
-
-
-def make_depth_summary() -> None:
-    data = load_depth_results(DEPTH_FILE)
-    depth = data["depths_mm"]
-    h_recovery = 100 * data["harbut_recovered_depth_fraction"]
-    f_recovery = 100 * data["fwi_recovered_depth_fraction"]
-    h_rmse = 1e3 * data["harbut_rmse_m"]
-    f_rmse = 1e3 * data["fwi_rmse_m"]
-
-    fig, axes = plt.subplots(2, 1, figsize=(6.2, 6.0), sharex=True, constrained_layout=True)
-
-    axes[0].plot(depth, h_recovery, marker="o", label="HARBUT")
-    axes[0].plot(depth, f_recovery, marker="s", label="FWI")
-    axes[0].axhline(100.0, linestyle=":", linewidth=1.0)
-    axes[0].set_ylabel("recovered wall-loss depth (%)")
-    axes[0].set_ylim(65.0, 105.0)
-    axes[0].legend(frameon=False)
-    axes[0].grid(True, alpha=0.2)
-    _panel_label(axes[0], "(a)")
-
-    axes[1].plot(depth, h_rmse, marker="o", label="HARBUT")
-    axes[1].plot(depth, f_rmse, marker="s", label="FWI")
-    axes[1].set_xlabel("true wall-loss depth, D (mm)")
-    axes[1].set_ylabel("thickness RMSE (mm)")
-    axes[1].set_xticks(depth)
-    axes[1].grid(True, alpha=0.2)
-    _panel_label(axes[1], "(b)")
-
-    _save(fig, "fig04_depth_summary")
-
-
-def _map_extent_mm(gx, gy):
-    return [float(gx[0]) * 1e3, float(gx[-1]) * 1e3, float(gy[0]) * 1e3, float(gy[-1]) * 1e3]
-
-
-def make_three_blob() -> None:
-    data = load_three_blob_results(THREE_FILE)
-    centres = data["defect_centres_m"]
-    depths = data["defect_depths_m"]
-    h_centres_mm = data["harbut_centre_thickness_m"] * 1e3
-    f_centres_mm = data["fwi_centre_thickness_m"] * 1e3
-
-    true_h = data["true_thickness_m"] * 1e3
-    h_map = data["harbut_thickness_m"] * 1e3
-    f_map = data["fwi_thickness_m"] * 1e3
-    analytical_true_min_mm = (NOMINAL_THICKNESS_M - float(np.max(depths))) * 1e3
-    vmin = float(min(analytical_true_min_mm, np.nanmin(h_map), np.nanmin(f_map)))
-    vmax = NOMINAL_THICKNESS_M * 1e3
-
-    h_rmse = _scalar(data["harbut_rmse_m"]) * 1e3
-    f_rmse = _scalar(data["fwi_rmse_m"]) * 1e3
-
-    fig = plt.figure(figsize=(10.0, 6.8), constrained_layout=True)
-    gs = fig.add_gridspec(2, 3, height_ratios=(1.0, 0.72))
-    axes = [fig.add_subplot(gs[0, i]) for i in range(3)]
-    ax_centres = fig.add_subplot(gs[1, :])
-
-    map_data = (
-        (axes[0], data["true_x_m"], data["true_y_m"], true_h, "True thickness"),
-        (axes[1], data["harbut_x_m"], data["harbut_y_m"], h_map, f"HARBUT   RMSE={h_rmse:.3f} mm"),
-        (axes[2], data["fwi_x_m"], data["fwi_y_m"], f_map, f"FWI   RMSE={f_rmse:.3f} mm"),
-    )
-
-    image = None
-    for idx, (ax, gx, gy, field_mm, title) in enumerate(map_data):
-        image = ax.imshow(
-            field_mm.T,
-            origin="lower",
-            extent=_map_extent_mm(gx, gy),
-            vmin=vmin,
-            vmax=vmax,
-            interpolation="nearest",
-            aspect="equal",
+def read_sweep(path, comparison, rows, processed, *, width_sweep):
+    data = {key: comparison[key][rows] for key in ("width_mm", "depth_mm")}
+    for dest, src in (
+        ("harbut_centre_mm", "centre_thickness_after_mm"),
+        ("harbut_recovery_pct", "depth_recovery_after_pct"),
+        ("harbut_rmse_mm", "rmse_after_mm"),
+    ):
+        data[dest] = comparison[src][rows]
+    with np.load(path) as base:
+        case_key = "width_mm" if width_sweep else "depth_mm"
+        require_equal(data[case_key], base["widths_mm" if width_sweep else "depths_mm"], case_key)
+        np.testing.assert_allclose(
+            comparison["rmse_before_mm"][rows], base["harbut_rmse_m"] * 1000,
+            rtol=0, atol=1e-10, err_msg=f"Historical HARBUT RMSE in {path}",
         )
-        centre_x = centres[:, 0] * 1e3
-        centre_y = centres[:, 1] * 1e3
-        ax.plot(
-            centre_x, centre_y, "+", color="black", markersize=8,
-            markeredgewidth=2.4, linestyle="none",
+        data.update(
+            fwi_centre_mm=base["fwi_centre_thickness_m"] * 1000,
+            fwi_recovery_pct=base["fwi_recovered_depth_fraction"] * 100,
+            fwi_rmse_mm=base["fwi_rmse_m"] * 1000,
+            tx=base["true_profile_x_m"] * 1000, fx=base["fwi_profile_x_m"] * 1000,
+            true=base["true_profile_m"] * 1000, fwi=base["fwi_profile_m"] * 1000,
         )
-        ax.plot(
-            centre_x, centre_y, "+", color="white", markersize=8,
-            markeredgewidth=1.25, linestyle="none",
-        )
-        for blob_index, (x_mm, y_mm) in enumerate(zip(centre_x, centre_y), start=1):
-            label = ax.annotate(
-                str(blob_index),
-                xy=(x_mm, y_mm),
-                xytext=(6, 6),
-                textcoords="offset points",
-                color="white",
-                fontsize=8,
-                fontweight="bold",
-                ha="left",
-                va="bottom",
+        if width_sweep:
+            data["ratio"] = base["widths_over_lambda"]
+    profiles = []
+    for i, (width, depth) in enumerate(zip(data["width_mm"], data["depth_mm"])):
+        subdir = "width" if depth == 4 else f"depth_{depth:.0f}"
+        result = processed / subdir / f"w{width:03.0f}_d{depth:.0f}_harbut60.npz"
+        with np.load(result) as archive:
+            np.testing.assert_allclose(
+                [archive["width_m"].item(), archive["defect_depth_m"].item()],
+                [width / 1000, depth / 1000], rtol=0, atol=1e-12, err_msg=str(result),
             )
-            label.set_path_effects([
-                path_effects.Stroke(linewidth=2.0, foreground="black"),
-                path_effects.Normal(),
-            ])
-        ax.set_xlim(-MAP_HALF_WIDTH_MM, MAP_HALF_WIDTH_MM)
-        ax.set_ylim(-MAP_HALF_WIDTH_MM, MAP_HALF_WIDTH_MM)
-        ax.set_title(title)
-        ax.set_xlabel("x (mm)")
-        if idx == 0:
+            stages = archive["thickness_stages"]
+            if stages.shape[0] != 8 or not np.isfinite(stages).all() or "calibration_factor" not in archive:
+                raise ValueError(f"Invalid per-path HARBUT stages in {result}")
+            gx, gy = archive["gx"], archive["gy"]
+            section = stages[-1, :, np.abs(gy).argmin()]
+            np.testing.assert_allclose(
+                [section[np.abs(gx).argmin()] * 1000, archive["rmse_history"][-1] * 1000],
+                [data["harbut_centre_mm"][i], data["harbut_rmse_mm"][i]],
+                rtol=0, atol=1e-9, err_msg=str(result),
+            )
+            keep = np.abs(gx) <= 0.15
+            grid = gx[keep] * 1000
+            if i:
+                require_equal(grid, data["hx"], "HARBUT profile grid")
+            data["hx"] = grid
+            profiles.append(section[keep] * 1000)
+    data["h"] = np.stack(profiles)
+    return data
+
+
+def read_saved_runs(root):
+    frozen = root / "data/paper_results"
+    # Directory of the original per-path HARBUT reruns.
+    processed = root / "data/processed/harbut_per_path"
+    comparison = read_table(processed / "sweep_before_after.csv")
+    require_equal(comparison["width_mm"], (*WIDTHS, 80, 80), "Sweep widths")
+    require_equal(comparison["depth_mm"], (4,) * 8 + (2, 6), "Sweep depths")
+    hann = read_table(frozen / "hann_historical_timings.csv")
+    hann.pop("host", None)
+    hann["workstation"] = np.full(hann["width_mm"].size, "A")
+    # The published Echo sampling is frozen verbatim, including the grid and profile.
+    with np.load(frozen / "echo_figure_inputs.npz", allow_pickle=False) as archive:
+        echo = dict(archive)
+    return {
+        "width": read_sweep(frozen / "width_sweep.npz", comparison, slice(8), processed, width_sweep=True),
+        "depth": read_sweep(frozen / "depth_sweep.npz", comparison, [8, 5, 9], processed, width_sweep=False),
+        "echo": echo, "before_after": comparison, "hann": hann,
+    }
+
+
+def load_snapshot(path):
+    groups = {}
+    with np.load(path, allow_pickle=False) as snapshot:
+        for key in snapshot.files:
+            group, name = key.split("/", 1)
+            groups.setdefault(group, {})[name] = snapshot[key]
+    return groups
+
+
+def check_values(data):
+    width, depth, echo, hann = (data[key] for key in ("width", "depth", "echo", "hann"))
+    require_equal(width["width_mm"], WIDTHS, "Width cases")
+    require_equal(depth["depth_mm"], DEPTHS, "Depth cases")
+    require_equal(hann["width_mm"][hann["depth_mm"] == 4], WIDTHS, "Hann timing widths")
+    require_equal(hann["workstation"], np.full(hann["width_mm"].size, "A"), "Hann timing workstation")
+    widths = np.column_stack([width[key][[0, 5, 7]] for key in ("harbut_recovery_pct", "fwi_recovery_pct")])
+    depths = np.column_stack([depth[key] for key in ("harbut_recovery_pct", "fwi_recovery_pct")])
+    rmse = [[depth[key].min(), depth[key].max()] for key in ("harbut_rmse_mm", "fwi_rmse_mm")]
+    require_equal(np.rint(echo["deepest_point_mm"]), (-21, 57), "Echo deepest point in mm")
+    direction = echo["profile_direction"]
+    np.testing.assert_allclose(
+        np.degrees(np.arctan2(direction[1], direction[0])) % 180, 172.0686,
+        rtol=0, atol=0.001, err_msg="Echo profile angle in degrees",
+    )
+    ratios = hann["fwi_over_tft_plus_harbut"][hann["depth_mm"] == 4]
+    checks = (
+        ("Width recovery HARBUT/FWI (30, 80, 120 mm, %)", widths, 1,
+         [[23.2, 22.8], [79.5, 74.9], [89.3, 90.3]]),
+        ("Depth recovery HARBUT/FWI (2, 4, 6 mm, %)", depths, 1,
+         [[81.6, 74.5], [79.5, 74.9], [75.4, 76.7]]),
+        ("Depth RMSE ranges HARBUT/FWI (mm)", rmse, 3, [[0.045, 0.071], [0.022, 0.052]]),
+        ("Echo metrics (True, HARBUT, FWI; deepest loss, max loss, areas >1/2/3 mm, RMSE)",
+         echo["metrics"], 3, [[5, 5, 15499, 9337, 1831, 0],
+                             [2.961, 3.330, 15369, 8491, 786, 0.134],
+                             [2.834, 3.350, 15348, 8242, 839, 0.130]]),
+        ("Runtime ratios (width min/max, Echo)", [ratios.min(), ratios.max(), echo["ratio"]], 0,
+         [642, 952, 1547]),
+        ("Echo runtime (HARBUT s, TFT + HARBUT s, FWI min)",
+         [echo["diffraction_s"], echo["diffraction_s"] + echo["tft_s"], echo["fwi_s"] / 60],
+         2, [9.98, 22.20, 572.25]),
+    )
+    for label, actual, decimals, expected in checks:
+        require_equal(np.round(actual, decimals), expected, label)
+        print(f"{label}: {np.round(actual, decimals).tolist()}")
+    print("All paper value checks passed.")
+
+
+def write_table(out, stem, columns, rows):
+    with (out / f"{stem}.csv").open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(columns)
+        for row in rows:
+            writer.writerow([value if isinstance(value, str) else format(value, ".15g") for value in row])
+
+
+def write_tables(data, out):
+    width, depth, echo = (data[key] for key in ("width", "depth", "echo"))
+    sweeps = [(width, i) for i in range(len(WIDTHS))] + [(depth, i) for i in (0, 2)]
+    write_table(out, "sweep_accuracy", ACCURACY_COLUMNS,
+                ([sweep[key][i] for key in ACCURACY_COLUMNS] for sweep, i in sweeps))
+    write_table(out, "sweep_profiles", PROFILE_COLUMNS, (
+        (sweep["width_mm"][i], sweep["depth_mm"][i], method, x, y)
+        for sweep, i in sweeps
+        for method, x_key, y_key in zip(METHODS, ("tx", "hx", "fx"), ("true", "h", "fwi"))
+        for x, y in zip(sweep[x_key], sweep[y_key][i])
+    ))
+    for stem, group in (("sweep_before_after", "before_after"), ("hann_historical_timings", "hann")):
+        columns = data[group]
+        write_table(out, stem, columns, zip(*columns.values()))
+    write_table(out, "echo_metrics", ("method", *ECHO_METRICS),
+                ((method, *row) for method, row in zip(METHODS, echo["metrics"])))
+    write_table(out, "echo_profile", ("distance_mm", "true_mm", "harbut_mm", "fwi_mm"),
+                ((x, *row) for x, row in zip(echo["offset_mm"], echo["profile_mm"])))
+    write_table(out, "echo_timings", (
+        "workstation", "harbut_diffraction_s", "harbut_tft_s", "fwi_35khz_s",
+        "fwi_60khz_s", "fwi_inversion_s", "fwi_over_tft_plus_harbut",
+    ), [("B", echo["diffraction_s"], echo["tft_s"], *echo["fwi_stage_s"], echo["fwi_s"], echo["ratio"])])
+
+
+def paper_style():
+    installed = {font.name for font in font_manager.fontManager.ttflist}
+    family = next((name for name in ("Arial", "Liberation Sans", "Nimbus Sans", "Helvetica")
+                   if name in installed), None)
+    if family is None:
+        raise RuntimeError("Install Arial, Liberation Sans, Nimbus Sans or Helvetica to regenerate the figures.")
+    return {
+        "font.family": family, "font.size": 9, "axes.labelsize": 9, "axes.titlesize": 9,
+        "xtick.labelsize": 8, "ytick.labelsize": 8, "legend.fontsize": 8,
+        "axes.spines.top": False, "axes.spines.right": False, "axes.linewidth": 0.55,
+        "axes.edgecolor": "#262626", "axes.labelcolor": "#262626",
+        "xtick.color": "#262626", "ytick.color": "#262626",
+        "xtick.major.width": 0.55, "ytick.major.width": 0.55,
+        "xtick.minor.width": 0.45, "ytick.minor.width": 0.45,
+        "lines.dashed_pattern": (6, 4),
+        "axes.grid": True, "axes.axisbelow": True, "grid.color": "#bfbfbf",
+        "grid.alpha": 0.35, "grid.linewidth": 0.5, "xtick.direction": "in", "ytick.direction": "in",
+        "pdf.fonttype": 42, "pdf.use14corefonts": False, "text.usetex": False,
+        "mathtext.fontset": "custom", "mathtext.rm": family, "mathtext.it": f"{family}:italic",
+        "mathtext.bf": f"{family}:bold", "mathtext.cal": family, "mathtext.fallback": None,
+        "path.simplify": False, "savefig.bbox": None,
+    }
+
+
+def new_figure(height_cm):
+    figure = Figure(figsize=(16 / 2.54, height_cm / 2.54), facecolor="white")
+    FigureCanvasAgg(figure)
+    return figure
+
+
+def panel(ax, i, *, y=0.885):
+    ax.text(0.02, y, f"({chr(97 + i)})", transform=ax.transAxes, va="top", weight="bold")
+
+
+def key(figure, handles, *, top=False):
+    figure.legend(handles=handles, loc="upper center" if top else "lower center",
+                  bbox_to_anchor=(0.52, 1.0 if top else 0.02), ncol=len(handles),
+                  frameon=False, handlelength=4, columnspacing=0.8, handletextpad=0.35)
+
+
+def profile(ax, data, row, true_style=":"):
+    return [
+        ax.plot(data[x], data[y][row], linestyle=ls, color=c, lw=1.2, label=name)[0]
+        for x, y, ls, c, name in zip(("tx", "hx", "fx"), ("true", "h", "fwi"),
+                                     (true_style, "-", "--"), ("black", *COLOURS[:2]), METHODS)
+    ]
+
+
+def width_profiles(width):
+    fig = new_figure(9.5)
+    axes = fig.subplots(2, 4)
+    fig.subplots_adjust(left=0.07, right=0.945, top=0.965, bottom=0.20, hspace=0.21, wspace=0.18)
+    handles = None
+    for i, ax in enumerate(axes.flat):
+        lines = profile(ax, width, i)
+        if handles is None:
+            handles = lines
+        ax.set(xlim=(-150, 150), ylim=(5.5, 10.15), xticks=(-100, 0, 100), yticks=(6, 7, 8, 9, 10))
+        ax.tick_params(length=1.2)
+        ax.text(0.96, 0.04, f"{width['width_mm'][i]:.0f} mm\n"
+                rf"{width['ratio'][i]:.2f} $\lambda_{{60}}$",
+                transform=ax.transAxes, ha="right", va="bottom", size=8)
+        panel(ax, i)
+    fig.supxlabel("x (mm)", y=0.103, fontsize=9)
+    fig.supylabel("Remaining thickness (mm)", x=0.012, y=0.58, fontsize=9)
+    key(fig, handles)
+    return fig
+
+
+def summary(sweep, x, xlabel, xlim, xticks, ylim, yticks):
+    fig = new_figure(10.7)
+    top, bottom = fig.subplots(2, 1)
+    fig.subplots_adjust(left=0.08, right=0.945, top=0.895, bottom=0.115, hspace=0.21)
+    for i, (ax, metric) in enumerate(zip((top, bottom), ("recovery_pct", "rmse_mm"))):
+        handles = [
+            ax.plot(x, sweep[f"{method.lower()}_{metric}"], marker=marker, color=colour,
+                    markerfacecolor="none", lw=1, ms=4, label=method, clip_on=False)[0]
+            for method, marker, colour in zip(METHODS[1:], ("o", "s"), COLOURS)
+        ]
+        ax.set(xlim=xlim, xticks=xticks, ylim=ylim if i == 0 else (0.02, 0.08),
+               yticks=yticks if i == 0 else (0.02, 0.04, 0.06, 0.08))
+        ax.xaxis.set_major_formatter(FormatStrFormatter("%g"))
+        panel(ax, i, y=0.855)
+        if i == 0:
+            key(fig, handles, top=True)
+    top.axhline(100, color="#666666", lw=0.8, ls=":")
+    top.set_ylabel("Recovered wall-loss depth (%)")
+    bottom.set(xlabel=xlabel, ylabel="Thickness RMSE (mm)")
+    return fig
+
+
+def single_profile():
+    fig = new_figure(8.5)
+    ax = fig.add_subplot()
+    fig.subplots_adjust(left=0.075, right=0.945, top=0.965, bottom=0.23)
+    ax.set(ylabel="Remaining thickness (mm)", xticks=np.arange(-150, 151, 50))
+    return fig, ax
+
+
+def depth_profiles(depth):
+    fig, ax = single_profile()
+    handles = []
+    for i, d in enumerate(depth["depth_mm"]):
+        lines = profile(ax, depth, i)
+        if not i:
+            handles = lines
+        ax.text(60, 10 - d, f"D = {d:.0f} mm", va="center")
+    ax.set(xlabel="Position, x (mm)", xlim=(-150, 150), ylim=(3.5, 10.2), yticks=np.arange(4, 11))
+    key(fig, handles)
+    return fig
+
+
+def echo_maps(echo):
+    height_cm = 11.3
+    fig = new_figure(height_cm)
+    map_width = 0.255
+    map_height = map_width * 16 / height_cm
+    rows = ((6.55, (0.09, 0.37, 0.65)), (0.97, (0.23, 0.51)))
+    anchors = [(left, bottom_cm / height_cm) for bottom_cm, columns in rows for left in columns]
+    red_blue = np.array([
+        [5, 48, 97], [33, 102, 172], [67, 147, 195], [146, 197, 222], [209, 229, 240],
+        [247, 247, 247], [253, 219, 199], [244, 165, 130], [214, 96, 77], [178, 24, 43], [103, 0, 31],
+    ]) / 255
+    error_map = ListedColormap(np.column_stack([
+        np.interp(np.linspace(0, 10, 256), np.arange(11), channel) for channel in red_blue.T
+    ]))
+    true, harbut, fwi = echo["thickness_mm"]
+    field_axis = echo["map_axis_mm"]
+    half_step = (field_axis[1] - field_axis[0]) / 2
+    extent = (field_axis[0] - half_step, field_axis[-1] + half_step) * 2
+    limit = float(echo["error_limit"])
+    for i, ((left, bottom), title, field) in enumerate(zip(
+        anchors, (*METHODS, "HARBUT error", "FWI error"), (true, harbut, fwi, harbut - true, fwi - true)
+    )):
+        ax = fig.add_axes((left, bottom, map_width, map_height))
+        ax.grid(False)
+        bounds, cmap, ticks = ((5, 10), "viridis", (6, 8, 10)) if i < 3 else ((-limit, limit), error_map, (-2, 0, 2))
+        image = ax.imshow(field.T, extent=extent, origin="lower", cmap=cmap,
+                          vmin=bounds[0], vmax=bounds[1], interpolation="none")
+        ax.set(title=title, xlabel="x (mm)", xlim=(-140, 140), ylim=(-140, 140),
+               xticks=(-100, 0, 100), yticks=(-100, 0, 100))
+        ax.title.set_weight("bold")
+        first_in_row = i in (0, 3)
+        if first_in_row:
             ax.set_ylabel("y (mm)")
-        _panel_label(ax, f"({chr(ord('a') + idx)})")
-
-    cbar = fig.colorbar(image, ax=axes, shrink=0.86, pad=0.02)
-    cbar.set_label("remaining thickness (mm)")
-
-    # The three blobs are independent test objects rather than samples from an
-    # ordered sweep, so do not join their points.  Express the result as recovered
-    # wall-loss depth, which puts all three defects on the same quantitative scale.
-    blob = np.arange(1, 4, dtype=float)
-    h_recovery_pct = (NOMINAL_THICKNESS_M * 1e3 - h_centres_mm) / (depths * 1e3) * 100.0
-    f_recovery_pct = (NOMINAL_THICKNESS_M * 1e3 - f_centres_mm) / (depths * 1e3) * 100.0
-    offset = 0.10
-    ax_centres.axhline(100.0, linestyle=":", linewidth=1.0, label="exact recovery")
-    ax_centres.plot(blob - offset, h_recovery_pct, marker="o", linestyle="none", label="HARBUT")
-    ax_centres.plot(blob + offset, f_recovery_pct, marker="s", linestyle="none", label="FWI")
-    ax_centres.set_xticks(blob, [f"blob {i}" for i in blob.astype(int)])
-    ax_centres.set_ylabel("recovered wall-loss depth (%)")
-    ax_centres.set_ylim(50.0, 105.0)
-    ax_centres.grid(True, axis="y", alpha=0.2)
-    ax_centres.legend(frameon=False, ncol=3)
-    _panel_label(ax_centres, "(d)")
-
-    _save(fig, "fig05_three_blob")
+        ax.tick_params(length=1, top=True, right=True, labelleft=first_in_row)
+        ax.spines[["top", "right"]].set_visible(True)
+        ax.set_axisbelow(False)
+        ax.grid(True)
+        panel(ax, i, y=0.975)
+        if i in (2, 4):
+            # The maps in each row use the same colour limits and units.
+            cax = fig.add_axes((left + map_width + 0.017, bottom, 0.016, map_height))
+            cax.grid(False)
+            bar = fig.colorbar(image, cax=cax, ticks=ticks)
+            bar.solids.set_rasterized(False)
+            cax.set_title("mm")
+            cax.tick_params(length=1)
+    return fig
 
 
+def echo_profile(echo):
+    fig, ax = single_profile()
+    profiles = dict.fromkeys(("tx", "hx", "fx"), echo["offset_mm"])
+    profiles.update(zip(("true", "h", "fwi"), echo["profile_mm"].T[:, None, :]))
+    key(fig, profile(ax, profiles, 0, true_style="-"))
+    ax.set(xlabel="Distance from true deepest point (mm)", xlim=(-154, 154),
+           ylim=(4.75, 10.25), yticks=np.arange(5, 11))
+    return fig
 
-def make_runtime() -> None:
-    """Fig. 6: systematic width-sweep timings and representative three-blob cost.
 
-    Panel (a) shows the ordered width sweep, where joining points is meaningful.
-    Panel (b) treats the three-blob timings as three categorical alternatives and
-    therefore uses unconnected points.
-    """
-    width = load_width_results(WIDTH_FILE)
-    three = load_three_blob_results(THREE_FILE)
-    h_three_s = _scalar(three["harbut_time_s"])
-    tft_three_s = _scalar(three["tft_time_s"])
-    combined_three_s = h_three_s + tft_three_s
-    f_three_s = _scalar(three["fwi_time_s"])
+def runtime(hann, echo):
+    fig = new_figure(8.5)
+    left, right = fig.subplots(1, 2)
+    fig.subplots_adjust(left=0.13, right=0.91, top=0.85, bottom=0.16, wspace=0.19)
+    names = ("Iterative HARBUT", "TFT + HARBUT", "FWI")
+    widths = hann["depth_mm"] == 4
+    h = hann["harbut_diffraction_s"][widths]
+    y = (h, h + hann["harbut_tft_s"][widths], hann["fwi_inversion_s"][widths])
+    e = (float(echo["diffraction_s"]), float(echo["diffraction_s"] + echo["tft_s"]), float(echo["fwi_s"]))
+    handles = []
+    for i, (series, time, marker, colour, name) in enumerate(zip(y, e, ("o", "s", "^"), COLOURS, names)):
+        style = dict(marker=marker, color=colour, markerfacecolor="none", lw=1, ms=4)
+        handles.append(left.plot(np.arange(1, 9), series, label=name, **style)[0])
+        right.plot(i + 1, time, linestyle="none", **style)
+    for i, ax in enumerate((left, right)):
+        ax.set(yscale="log", ylim=(3, 6e4))
+        ax.tick_params(which="minor", length=1)
+        ax.grid(axis="y", which="minor", linestyle=":", alpha=0.2)
+        panel(ax, i)
+    left.set(xlabel="Hann width, W (mm) [workstation A]", ylabel="Wall-clock time (s)",
+             xlim=(0.55, 8.45), xticks=np.arange(1, 9), xticklabels=WIDTHS)
+    right.set(xlabel="Echo reconstruction [workstation B]", xlim=(0.45, 3.55),
+              xticks=(1, 2, 3), xticklabels=("Iterative\nHARBUT", *names[1:]))
+    right.text(1, e[0] * 1.3, f"{e[0]:.2f} s", ha="center", va="bottom")
+    right.text(2, e[1] * 1.3, f"{e[1]:.2f} s", ha="center", va="bottom")
+    right.text(3, e[2] / 1.5, f"{e[2] / 60:.1f} min", ha="center", va="center")
+    right.text(0.985, 0.38, f"FWI / (TFT + HARBUT) = {float(echo['ratio']):.0f}×",
+               transform=right.transAxes, ha="right", va="bottom")
+    key(fig, handles, top=True)
+    return fig
 
-    colours = plt.rcParams["axes.prop_cycle"].by_key()["color"]
-    method_colours = colours[:3]
 
-    fig, axes = plt.subplots(1, 2, figsize=(9.2, 4.2), sharey=True, constrained_layout=True)
-
-    x = np.arange(width["widths_mm"].size, dtype=float)
-    width_labels = [f"{value:.0f}" for value in width["widths_mm"]]
-    h_time = width["harbut_time_s"]
-    tft_time = width["tft_time_s"]
-    f_time = width["fwi_time_s"]
-
-    axes[0].semilogy(
-        x, h_time, marker="o", color=method_colours[0], label="iterative HARBUT"
-    )
-    axes[0].semilogy(
-        x, h_time + tft_time, marker="s", color=method_colours[1], label="TFT + HARBUT"
-    )
-    axes[0].semilogy(
-        x, f_time, marker="^", color=method_colours[2], label="FWI"
-    )
-    axes[0].set_xticks(x, width_labels)
-    axes[0].set_xlabel("Hann width, W (mm)")
-    axes[0].set_ylabel("wall-clock time (s)")
-    axes[0].grid(True, which="both", alpha=0.2)
-    axes[0].legend(
-        frameon=True,
-        facecolor="white",
-        edgecolor="none",
-        framealpha=0.92,
-        loc="upper left",
-    )
-    axes[0].text(
-        0.99, 0.99, "(a)", transform=axes[0].transAxes,
-        ha="right", va="top", fontweight="bold",
-    )
-
-    # The three timings below are categorical alternatives for the same
-    # representative non-axisymmetric problem, not samples from an ordered
-    # independent variable.  Do not connect them.
-    blob_x = np.arange(3, dtype=float)
-    blob_times = np.asarray([h_three_s, combined_three_s, f_three_s])
-    blob_labels = ["iterative\nHARBUT", "TFT +\nHARBUT", "FWI"]
-    markers = ("o", "s", "^")
-    for x_i, time_i, marker, colour in zip(blob_x, blob_times, markers, method_colours):
-        axes[1].semilogy(
-            [x_i],
-            [time_i],
-            marker=marker,
-            markersize=7,
-            linestyle="none",
-            color=colour,
+def generate(data, out):
+    check_values(data)
+    style = paper_style()
+    out.mkdir(parents=True, exist_ok=True)
+    write_tables(data, out)
+    np.savez_compressed(out / "figure_inputs.npz", **{
+        f"{group}/{name}": value
+        for group, columns in data.items() for name, value in columns.items()
+    })
+    width, depth, echo = (data[key] for key in ("width", "depth", "echo"))
+    with mpl.rc_context(style):
+        figures = (
+            width_profiles(width),
+            summary(width, width["ratio"], r"Hann width, W/$\lambda_{60}$", (0.5, 4),
+                    np.arange(0.5, 4.01, 0.5), (0, 105), np.arange(0, 101, 20)),
+            depth_profiles(depth),
+            summary(depth, depth["depth_mm"], "True wall-loss depth, D (mm)",
+                    (2, 6), DEPTHS, (65, 105), (70, 80, 90, 100)),
+            echo_maps(echo), echo_profile(echo), runtime(data["hann"], echo),
         )
-
-    axes[1].set_xticks(blob_x, blob_labels)
-    axes[1].set_xlabel("three-blob reconstruction")
-    axes[1].grid(True, axis="y", which="both", alpha=0.2)
-    axes[1].set_xlim(-0.55, 2.55)
-    _panel_label(axes[1], "(b)")
-
-    def format_time(seconds: float) -> str:
-        if seconds >= 60.0:
-            return f"{seconds / 60.0:.1f} min"
-        return f"{seconds:.2f} s"
-
-    for index, (x_i, time_i) in enumerate(zip(blob_x, blob_times)):
-        below_marker = index == 2
-        axes[1].annotate(
-            format_time(float(time_i)),
-            xy=(x_i, time_i),
-            xytext=(0, -10 if below_marker else 8),
-            textcoords="offset points",
-            ha="center",
-            va="top" if below_marker else "bottom",
-            fontsize=8,
-        )
-
-    speedup = f_three_s / combined_three_s
-    axes[1].text(
-        0.98,
-        0.04,
-        f"FWI / (TFT + HARBUT) = {speedup:.0f}×",
-        transform=axes[1].transAxes,
-        ha="right",
-        va="bottom",
-        fontsize=8,
-    )
-
-    _save(fig, "fig06_runtime")
+        for fig, name in zip(figures, STEMS):
+            fig.savefig(out / f"{name}.pdf", metadata={"Title": name, "Creator": "Paper figure generator"})
+            fig.savefig(out / f"{name}.png", dpi=300)
+            print(f"Exported {name} (16 cm PDF, 300 dpi PNG).")
 
 
-def main() -> None:
-    print(f"Benchmark root: {ROOT}")
-    print("Reading frozen results only; no inversion will be run.\n")
-
-    # Final paper figure set.  The separate-panel width plot is intentionally
-    # used because it makes the near-coincidence of HARBUT and FWI clearest.
-    make_width_profiles()
-    make_width_summary()
-    make_depth_profiles()
-    make_depth_summary()
-    make_three_blob()
-    make_runtime()
-
-    print("\nDone.")
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", required=True, type=Path, help="Directory for figures, tables and input snapshot")
+    parser.add_argument("--inputs", type=Path, help="Use a previously exported figure_inputs.npz snapshot")
+    args = parser.parse_args(argv)
+    here = Path(__file__).resolve().parent
+    snapshot = here / "figure_inputs.npz"
+    if args.inputs is not None:
+        data = load_snapshot(args.inputs)
+    elif snapshot.is_file():
+        data = load_snapshot(snapshot)
+    else:
+        data = read_saved_runs(here.parent)
+    generate(data, args.out)
 
 
 if __name__ == "__main__":
