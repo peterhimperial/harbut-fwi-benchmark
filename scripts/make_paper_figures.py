@@ -346,15 +346,14 @@ def echo_maps(echo):
             ax.set_ylabel("y (mm)")
         ax.tick_params(length=1, top=True, right=True, labelleft=first_in_row)
         ax.spines[["top", "right"]].set_visible(True)
-        ax.set_axisbelow(False)
-        ax.grid(True)
         panel(ax, i, y=0.975)
         if i in (2, 4):
             # The maps in each row use the same colour limits and units.
             cax = fig.add_axes((left + map_width + 0.017, bottom, 0.016, map_height))
             cax.grid(False)
             bar = fig.colorbar(image, cax=cax, ticks=ticks)
-            bar.solids.set_rasterized(False)
+            bar.solids.set_rasterized(True)
+            bar.solids.set_edgecolor("face")
             cax.set_title("mm")
             cax.tick_params(length=1)
     return fig
