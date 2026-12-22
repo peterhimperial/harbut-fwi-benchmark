@@ -21,7 +21,7 @@ from harbut_fwi_benchmark.production_harbut_full import run_full_acquisition
 DEFAULT_OUTPUT = Path("data/processed/harbut_retime_v19")
 FROZEN = Path("data/paper_results")
 MEASUREMENTS = Path("data/measurements")
-ECHO_TRUTH = Path("data/pogo/echo/full/a0_50k_echo_full_truth.mat")
+ECHO_TRUTH = Path("data/measurements/echo_truth.mat")
 
 
 def axisymmetric(root, **settings):

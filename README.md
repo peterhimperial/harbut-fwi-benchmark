@@ -60,10 +60,16 @@ records, run `python -m scripts.make_paper_figures --saved-runs --out paper-outp
 Fresh runtime measurements depend on the machine and load. The paper plots
 preserve the recorded paired measurements for each case.
 
-`scripts/run_echo_comparison.py` reproduces the Echo comparison when supplied
-with `data/measurements/echo.npz` and
-`data/pogo/echo/full/a0_50k_echo_full_truth.mat`. The full Echo acquisition and
-truth input are absent from this checkout.
+The Echo comparison runs both methods and prints the paper metrics:
+
+```bash
+python -m scripts.run_echo_comparison
+```
+
+It uses `data/measurements/echo.npz` and `data/measurements/echo_truth.mat`.
+The FWI runners also read the saved calibration and reference data,
+`a0_50k_axisymmetric_fwi_35k_2mm_check.npz` and
+`a0_50k_axisymmetric_processed.npz`, in `data/processed/`.
 
 Optional upstream FE model and history adapters are documented in
 [tools/pogo](tools/pogo/README.md). They require a separate Pogo/PogoPy installation.

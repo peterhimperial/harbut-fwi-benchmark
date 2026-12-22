@@ -15,7 +15,7 @@ from harbut_fwi_benchmark.measurements import load_measurements
 from harbut_fwi_benchmark.production_harbut_full import run_full_acquisition
 
 ROOT = Path("data/processed/echo")
-TRUTH = Path("data/pogo/echo/full/a0_50k_echo_full_truth.mat")
+TRUTH = Path("data/measurements/echo_truth.mat")
 MEASUREMENT = Path("data/measurements/echo.npz")
 WIDTH_MM = 200
 DEPTH_M = 0.005

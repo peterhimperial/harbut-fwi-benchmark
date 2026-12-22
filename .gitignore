@@ -2,10 +2,14 @@ data/pogo/*
 !data/pogo/.gitkeep
 data/processed/*
 !data/processed/.gitkeep
+# Calibration and reference inputs needed by the FWI runners.
+!data/processed/a0_50k_axisymmetric_fwi_35k_2mm_check.npz
+!data/processed/a0_50k_axisymmetric_processed.npz
 
-# Full 256-source acquisitions are too large for Git.
+# Canonical measurement files only.
 data/measurements/*.npz
 !data/measurements/homogeneous.npz
+!data/measurements/echo.npz
 
 # Raw run logs and local output.
 /*.log

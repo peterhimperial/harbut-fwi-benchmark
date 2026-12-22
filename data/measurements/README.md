@@ -32,7 +32,5 @@ The homogeneous and Hann width (`width/wXXX_d4.npz`) and depth
 (`depth/w080_dX.npz`) measurements are included. Upstream histories can be
 converted with `tools/pogo/extract_measurements.py` on a PogoPy-enabled machine.
 
-The full Echo acquisition is absent from Git. Its reconstruction script expects
-`data/measurements/echo.npz` and the truth file
-`data/pogo/echo/full/a0_50k_echo_full_truth.mat`. All seven manuscript figures
-can be regenerated from the included paper snapshot without these files.
+The full Echo acquisition is `echo.npz`. Its prescribed remaining thickness is
+in `echo_truth.mat`, with `x` and `y` in metres and `thickness_m` stored x first.
