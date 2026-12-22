@@ -33,11 +33,41 @@ containing its copy of the generator and snapshot.
 
 ## Reproduce the calculations
 
-Install the release revisions in [SOFTWARE_VERSIONS.md](SOFTWARE_VERSIONS.md)
-before running the reconstruction scripts. Use the `figures` installation
-extra above for the plotting performed by the Hann sweep runners. The
-[measurement documentation](data/measurements/README.md) specifies the
-solver-neutral files and which acquisitions are included.
+### Setup
+
+The reconstructions need the three solver packages in the same Python
+environment as this repository. They are ordinary Python packages, imported by
+name, so their location on disk does not matter. Each compiles C++ code during
+installation, which requires:
+
+- Python 3.10 or later, with its development headers;
+- a C++17 compiler with OpenMP support;
+- CMake 3.16 or later and Eigen 3.3 or later (for acoustic-FWI);
+- Git, to install directly from GitHub.
+
+On Ubuntu or Debian:
+
+```bash
+sudo apt install build-essential cmake libeigen3-dev python3-dev git
+```
+
+Then install the versions used for the paper, followed by this repository from
+its root:
+
+```bash
+python -m pip install "git+https://github.com/peterhimperial/eikonal-solver.git@v0.1.0"
+python -m pip install "git+https://github.com/peterhimperial/harbut.git@v0.1.0"
+python -m pip install "git+https://github.com/peterhimperial/acoustic-fwi.git@v0.1.1"
+python -m pip install -e '.[figures]'
+```
+
+pip does not install the solvers automatically with this repository, and their
+versions are not checked at run time. The exact commits are listed in
+[SOFTWARE_VERSIONS.md](SOFTWARE_VERSIONS.md). The
+[measurement documentation](data/measurements/README.md) describes the input
+data files.
+
+### Run
 
 The 50 kHz excitation and arrival reference are common to all cases.
 Iterative HARBUT reconstructs at 60 kHz. Acoustic FWI uses 35 then 60 kHz.
