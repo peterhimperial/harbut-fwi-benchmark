@@ -11,7 +11,6 @@ import numpy as np
 from harbut_fwi_benchmark.paper_results import (
     SCHEMA_VERSION,
     load_depth_results,
-    load_three_blob_results,
     load_width_results,
 )
 
@@ -26,8 +25,6 @@ PROFILE_HALF_WIDTH_M = 0.15
 
 H_WIDTH_SUMMARY = PROCESSED / "resolution/harbut60/harbut60_width_sweep.npz"
 F_WIDTH_SUMMARY = PROCESSED / "resolution/fwi_lbfgs/fwi_width_sweep.npz"
-H_THREE = PROCESSED / "three_blob/harbut60/three_blob_harbut60.npz"
-F_THREE = PROCESSED / "three_blob/fwi_lbfgs/three_blob_fwi_lbfgs.npz"
 
 
 def _load(path: Path, required=()) -> dict[str, np.ndarray]:
@@ -106,22 +103,6 @@ def _stack_profiles(cases, expected_width_mm=None, expected_depths_mm=None):
     return {**grids, **{key: np.stack(value) for key, value in values.items()}}
 
 
-def _bilinear_xy(gx, gy, field, points):
-    gx = np.asarray(gx, dtype=float); gy = np.asarray(gy, dtype=float)
-    field = np.asarray(field, dtype=float); points = np.asarray(points, dtype=float)
-    values = []
-    for x, y in points:
-        ix = int(np.clip(np.searchsorted(gx, x) - 1, 0, gx.size - 2))
-        iy = int(np.clip(np.searchsorted(gy, y) - 1, 0, gy.size - 2))
-        tx = (x - gx[ix]) / (gx[ix + 1] - gx[ix])
-        ty = (y - gy[iy]) / (gy[iy + 1] - gy[iy])
-        values.append(
-            (1-tx)*(1-ty)*field[ix, iy] + tx*(1-ty)*field[ix+1, iy]
-            + (1-tx)*ty*field[ix, iy+1] + tx*ty*field[ix+1, iy+1]
-        )
-    return np.asarray(values)
-
-
 def freeze_width() -> dict[str, np.ndarray]:
     h = _load(H_WIDTH_SUMMARY)
     f = _load(F_WIDTH_SUMMARY)
@@ -191,38 +172,7 @@ def freeze_depth(width):
     return result
 
 
-def freeze_three():
-    h = _load(H_THREE); f = _load(F_THREE)
-    centres = np.asarray(h["blob_centres_m"], dtype=float)
-    depths = np.asarray(h["blob_depths_m"], dtype=float)
-    for key in ("blob_centres_m", "blob_widths_m", "blob_depths_m"):
-        if not np.allclose(h[key], f[key], rtol=0, atol=1e-12):
-            raise ValueError(f"three-blob HARBUT/FWI {key} differ")
-    h_final = np.asarray(h["final_thickness"], dtype=float)
-    f_final = np.asarray(f["final_thickness"], dtype=float)
-    h_centre = _bilinear_xy(h["gx"], h["gy"], h_final, centres)
-    f_centre = _bilinear_xy(f["gx"], f["gy"], f_final, centres)
-    nominal = 10e-3
-    result = dict(
-        schema_version=np.asarray(SCHEMA_VERSION),
-        true_x_m=np.asarray(h["gx"]), true_y_m=np.asarray(h["gy"]), true_thickness_m=np.asarray(h["true_thickness"]),
-        harbut_x_m=np.asarray(h["gx"]), harbut_y_m=np.asarray(h["gy"]), harbut_thickness_m=h_final,
-        fwi_x_m=np.asarray(f["gx"]), fwi_y_m=np.asarray(f["gy"]), fwi_thickness_m=f_final,
-        defect_centres_m=centres, defect_widths_m=np.asarray(h["blob_widths_m"]), defect_depths_m=depths,
-        true_centre_thickness_m=nominal-depths, harbut_centre_thickness_m=h_centre, fwi_centre_thickness_m=f_centre,
-        harbut_recovered_depth_fraction=(nominal-h_centre)/depths,
-        fwi_recovered_depth_fraction=(nominal-f_centre)/depths,
-        harbut_rmse_m=np.asarray(h["rmse_history"][-1]), fwi_rmse_m=np.asarray(f["rmse_mm"][-1]*1e-3),
-        harbut_time_s=np.asarray(np.sum(h["harbut_wall_time_history_s"])),
-        tft_time_s=np.asarray(h["tft_wall_time_s"]), fwi_time_s=np.asarray(np.sum(f["stage_wall_time_s"])),
-        fwi_iterations=np.asarray([f["objective_35k"].size, f["objective_60k"].size]),
-        fwi_factorizations=np.asarray(np.sum(f["model_factorizations"])),
-    )
-    np.savez_compressed(OUTPUT / "three_blob.npz", **result)
-    return result
-
-
-def validate_results_csv(width, depth, three):
+def validate_results_csv(width, depth):
     with RESULTS_CSV.open(newline="") as stream:
         rows = {row["case"]: row for row in csv.DictReader(stream)}
     mappings = {
@@ -260,11 +210,10 @@ def validate_results_csv(width, depth, three):
 
 def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    width = freeze_width(); depth = freeze_depth(width); three = freeze_three()
+    width = freeze_width(); depth = freeze_depth(width)
     load_width_results(OUTPUT / "width_sweep.npz")
     load_depth_results(OUTPUT / "depth_sweep.npz")
-    load_three_blob_results(OUTPUT / "three_blob.npz")
-    validate_results_csv(width, depth, three)
+    validate_results_csv(width, depth)
     print(f"Frozen paper results under {OUTPUT.relative_to(ROOT)}")
 
 

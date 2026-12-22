@@ -1,6 +1,6 @@
 # Frozen HARBUT–FWI benchmark results
 
-Historical baseline for the earlier scalar-calibrated HARBUT and three-blob runs.
+Historical baseline for the earlier scalar-calibrated HARBUT runs.
 The current manuscript uses the [paper figure snapshot](data/paper_results/README.md).
 
 Generated automatically from the frozen NPZ results, production logs and provenance record.
@@ -39,27 +39,8 @@ Primary HARBUT timing is the eight-stage iterative reconstruction only. TFT init
 | 4 | 6.812 | 7.005 | 79.7 | 74.9 | 0.046 | 0.041 | 5.20 | 4.26 | 135.1 | 1559× | 857× | 21/17 |
 | 6 | 5.429 | 5.395 | 76.2 | 76.7 | 0.063 | 0.052 | 5.18 | 4.46 | 155.9 | 1805× | 970× | 22/24 |
 
-## Three-blob case
-
-Centre values below use bilinear interpolation of both reconstructed fields at the exact prescribed blob centres; analytical centre truths are therefore 6, 7 and 5 mm.
-
-| Blob | True (mm) | HARBUT (mm) | FWI (mm) | H recovery (%) | FWI recovery (%) |
-|---:|---:|---:|---:|---:|---:|
-| 1 | 6.000 | 6.924 | 7.143 | 76.9 | 71.4 |
-| 2 | 7.000 | 8.130 | 8.325 | 62.3 | 55.8 |
-| 3 | 5.000 | 5.923 | 5.951 | 81.5 | 81.0 |
-
-- HARBUT final RMSE: **0.079 mm**
-- FWI final RMSE: **0.077 mm**
-- HARBUT reconstruction time: **5.17 s**
-- FWI inversion time: **243.6 min**
-- FWI/HARBUT inversion-time ratio: **2828×**
-- FWI iterations 35/60 kHz: **30/29**
-- FWI model factorisations: **247**
-
 ## Notes
 
 - The Pogo transient is a 5-cycle Hann toneburst centred at 50 kHz. The headline HARBUT reconstruction uses its 60 kHz component.
 - Acoustic FWI uses 35→60 kHz continuation; 60 kHz sets the final spatial bandwidth in the controlled comparison.
-- Three-blob FWI stage 1 met the prescribed relative-change threshold on its final permitted iteration. The saved `stage_converged=False` is a known reporting edge case, not a failed reconstruction.
 - Timing ratios use same-machine production runs on `workstation A`.

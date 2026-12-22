@@ -14,7 +14,7 @@ against `RESULTS.csv`. These NPZ files retain the original scalar-calibrated
 HARBUT baseline. The current paper generator also reads the saved per-path
 HARBUT sweep stages and comparison table under `data/processed/harbut_per_path/`.
 
-The three baseline NPZ files below use schema version 1 and SI units except
+The two baseline NPZ files below use schema version 1 and SI units except
 identifiers ending in `_mm`.
 
 ## `width_sweep.npz`
@@ -33,18 +33,9 @@ recovered-depth fractions, whole-field RMSE values, aggregate timings, FWI
 iteration counts and factorisation counts. Case is the first dimension and
 follows increasing `depths_mm`.
 
-## `three_blob.npz`
-
-Contains separate x/y grids and final thickness fields for truth, HARBUT and
-FWI; prescribed defect centres, widths and depths; bilinearly interpolated
-centre thicknesses and recoveries; whole-field RMSE; aggregate HARBUT, TFT and
-FWI wall-clock times; and FWI iteration/factorisation counts. Spatial fields use
-x first: `field[ix, iy]`.
-
 `RESULTS.csv` remains the human/tabular projection of the width/depth metrics.
 The freezer validates it against these stable arrays so the two cannot silently
-diverge. Three-defect tabulated statements in `RESULTS.md` use the same exact-
-centre interpolation implemented by the freezer.
+diverge.
 
 ## Current manuscript inputs
 

@@ -63,9 +63,7 @@ preserve the recorded paired measurements for each case.
 `scripts/run_echo_comparison.py` reproduces the Echo comparison when supplied
 with `data/measurements/echo.npz` and
 `data/pogo/echo/full/a0_50k_echo_full_truth.mat`. The full Echo acquisition and
-truth input are absent from this checkout. The earlier three-blob case
-(`scripts/run_harbut_three_blob.py` and `scripts/run_fwi_three_blob.py`) similarly
-requires the separate `data/measurements/three_blob.npz` acquisition.
+truth input are absent from this checkout.
 
 Optional upstream FE model and history adapters are documented in
 [tools/pogo](tools/pogo/README.md). They require a separate Pogo/PogoPy installation.
@@ -75,7 +73,7 @@ Optional upstream FE model and history adapters are documented in
 - [data/paper_results](data/paper_results/README.md) documents the current paper
   snapshot, historical timings and baseline data.
 - [RESULTS.md](RESULTS.md) and `RESULTS.csv` record the earlier scalar-calibrated
-  HARBUT baseline and three-blob comparison. `scripts/freeze_paper_results.py`
+  HARBUT baseline. `scripts/freeze_paper_results.py`
   produces the historical baseline NPZs from detailed run outputs.
 - [RESULTS_PROVENANCE.txt](RESULTS_PROVENANCE.txt) records the revisions used in
   completed runs. `scripts/capture_results_provenance.py` captures the
@@ -93,3 +91,7 @@ the phasor convention `exp(i*k*x - i*omega*t)`.
 python -m pip install -e '.[test,figures]'
 python -m pytest
 ```
+
+## Licence
+
+Released under the MIT licence. See [LICENSE](LICENSE).

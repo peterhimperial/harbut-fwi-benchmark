@@ -3,7 +3,7 @@ function prepare_echo(scanFile)
 % Run from the benchmark root with the Pogo MATLAB readers on the path.
 caseDir = fullfile('data','pogo','echo','full');
 stem = 'a0_50k_echo_full';
-template = fullfile('data','pogo','three_blob','full','a0_50k_three_blob_full');
+template = fullfile('data','pogo','full','homogeneous','a0_50k_homogeneous_full');
 input = fullfile(caseDir,[stem '.pogo-inp']);
 if isfile(input)
     error('Echo input already exists: %s',input)
@@ -49,11 +49,11 @@ assert(min_jacobian_m3 > 0 && scaled_jacobian_bound >= 0.5,'Poor Echo element qu
 fprintf('Echo: diameter %.2f mm, min height %.3f mm, min Jacobian %.3g m^3, scaled Jacobian >= %.3f\n', ...
     1e3*footprint_diameter_m,1e3*min_height_m,min_jacobian_m3,scaled_jacobian_bound);
 save(fullfile(caseDir,[stem '_truth.mat']),'x','y','thickness_m', ...
-    'scale','centre','scanFile','footprint_diameter_m','min_height_m','min_jacobian_m3','scaled_jacobian_bound','-v7');
+    'scale','centre','footprint_diameter_m','min_height_m','min_jacobian_m3','scaled_jacobian_bound','-v7');
 fig = figure('Visible','off');
 imagesc(x*1000,y*1000,thickness_m.'*1000); axis xy image; xlim([-140,140]); ylim([-140,140]);
 clim([5,10]); cb=colorbar; cb.Label.String='Remaining thickness (mm)';
-xlabel('x (mm)'); ylabel('y (mm)'); title('Echo source scan on the FE grid');
+xlabel('x (mm)'); ylabel('y (mm)'); title('Echo geometry on the FE grid');
 exportgraphics(fig,fullfile(caseDir,[stem '_geometry.png']),'Resolution',180);
 close(fig);
 

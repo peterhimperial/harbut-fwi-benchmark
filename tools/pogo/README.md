@@ -12,6 +12,9 @@ python tools/pogo/extract_measurements.py RUN_DIR STEM OUTPUT \
   --case-id CASE_ID --axisymmetric
 ```
 
-Omit `--axisymmetric` for the full 256-source three-defect acquisition. The
+Omit `--axisymmetric` for the full 256-source Echo acquisition. The
 extractor uses the benchmark package's exact-frequency and FFT-band routines
 and writes the schema documented in `data/measurements/README.md`.
+
+`prepare_echo.m` builds the Echo model from a 256-source template. Set
+`RUN_MODE = "full"` in `generate_pogo.py` to generate it.

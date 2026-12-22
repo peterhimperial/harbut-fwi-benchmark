@@ -3,7 +3,7 @@
 
 This script is deliberately read-only with respect to benchmark data. It does
 not run Pogo, TFT, HARBUT or FWI. By default it reads only the stable publication-facing
-NPZ files under ``data/paper_results`` and writes the six publication figures
+NPZ files under ``data/paper_results`` and writes the sweep figures
 to ``paper/figures``. The --echo-runtime option reads the local Echo
 reconstruction timings and rebuilds only Fig. 6.
 
@@ -20,12 +20,10 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
-import matplotlib.patheffects as path_effects
 import numpy as np
 
 from harbut_fwi_benchmark.paper_results import (
     load_depth_results,
-    load_three_blob_results,
     load_width_results,
     profile_for_case,
 )
@@ -39,11 +37,9 @@ WIDTHS_MM = (30, 40, 50, 60, 70, 80, 100, 120)
 DEPTHS_MM = (2, 4, 6)
 NOMINAL_THICKNESS_M = 10e-3
 PROFILE_HALF_WIDTH_M = 0.15
-MAP_HALF_WIDTH_MM = 200.0
 
 WIDTH_FILE = DATA / "width_sweep.npz"
 DEPTH_FILE = DATA / "depth_sweep.npz"
-THREE_FILE = DATA / "three_blob.npz"
 
 
 plt.rcParams.update(
@@ -271,124 +267,16 @@ def make_depth_summary() -> None:
     _save(fig, "fig04_depth_summary")
 
 
-def _map_extent_mm(gx, gy):
-    return [float(gx[0]) * 1e3, float(gx[-1]) * 1e3, float(gy[0]) * 1e3, float(gy[-1]) * 1e3]
-
-
-def make_three_blob() -> None:
-    data = load_three_blob_results(THREE_FILE)
-    centres = data["defect_centres_m"]
-    depths = data["defect_depths_m"]
-    h_centres_mm = data["harbut_centre_thickness_m"] * 1e3
-    f_centres_mm = data["fwi_centre_thickness_m"] * 1e3
-
-    true_h = data["true_thickness_m"] * 1e3
-    h_map = data["harbut_thickness_m"] * 1e3
-    f_map = data["fwi_thickness_m"] * 1e3
-    analytical_true_min_mm = (NOMINAL_THICKNESS_M - float(np.max(depths))) * 1e3
-    vmin = float(min(analytical_true_min_mm, np.nanmin(h_map), np.nanmin(f_map)))
-    vmax = NOMINAL_THICKNESS_M * 1e3
-
-    h_rmse = _scalar(data["harbut_rmse_m"]) * 1e3
-    f_rmse = _scalar(data["fwi_rmse_m"]) * 1e3
-
-    fig = plt.figure(figsize=(10.0, 6.8), constrained_layout=True)
-    gs = fig.add_gridspec(2, 3, height_ratios=(1.0, 0.72))
-    axes = [fig.add_subplot(gs[0, i]) for i in range(3)]
-    ax_centres = fig.add_subplot(gs[1, :])
-
-    map_data = (
-        (axes[0], data["true_x_m"], data["true_y_m"], true_h, "True thickness"),
-        (axes[1], data["harbut_x_m"], data["harbut_y_m"], h_map, f"HARBUT   RMSE={h_rmse:.3f} mm"),
-        (axes[2], data["fwi_x_m"], data["fwi_y_m"], f_map, f"FWI   RMSE={f_rmse:.3f} mm"),
-    )
-
-    image = None
-    for idx, (ax, gx, gy, field_mm, title) in enumerate(map_data):
-        image = ax.imshow(
-            field_mm.T,
-            origin="lower",
-            extent=_map_extent_mm(gx, gy),
-            vmin=vmin,
-            vmax=vmax,
-            interpolation="nearest",
-            aspect="equal",
-        )
-        centre_x = centres[:, 0] * 1e3
-        centre_y = centres[:, 1] * 1e3
-        ax.plot(
-            centre_x, centre_y, "+", color="black", markersize=8,
-            markeredgewidth=2.4, linestyle="none",
-        )
-        ax.plot(
-            centre_x, centre_y, "+", color="white", markersize=8,
-            markeredgewidth=1.25, linestyle="none",
-        )
-        for blob_index, (x_mm, y_mm) in enumerate(zip(centre_x, centre_y), start=1):
-            label = ax.annotate(
-                str(blob_index),
-                xy=(x_mm, y_mm),
-                xytext=(6, 6),
-                textcoords="offset points",
-                color="white",
-                fontsize=8,
-                fontweight="bold",
-                ha="left",
-                va="bottom",
-            )
-            label.set_path_effects([
-                path_effects.Stroke(linewidth=2.0, foreground="black"),
-                path_effects.Normal(),
-            ])
-        ax.set_xlim(-MAP_HALF_WIDTH_MM, MAP_HALF_WIDTH_MM)
-        ax.set_ylim(-MAP_HALF_WIDTH_MM, MAP_HALF_WIDTH_MM)
-        ax.set_title(title)
-        ax.set_xlabel("x (mm)")
-        if idx == 0:
-            ax.set_ylabel("y (mm)")
-        _panel_label(ax, f"({chr(ord('a') + idx)})")
-
-    cbar = fig.colorbar(image, ax=axes, shrink=0.86, pad=0.02)
-    cbar.set_label("remaining thickness (mm)")
-
-    # The three blobs are independent test objects rather than samples from an
-    # ordered sweep, so do not join their points.  Express the result as recovered
-    # wall-loss depth, which puts all three defects on the same quantitative scale.
-    blob = np.arange(1, 4, dtype=float)
-    h_recovery_pct = (NOMINAL_THICKNESS_M * 1e3 - h_centres_mm) / (depths * 1e3) * 100.0
-    f_recovery_pct = (NOMINAL_THICKNESS_M * 1e3 - f_centres_mm) / (depths * 1e3) * 100.0
-    offset = 0.10
-    ax_centres.axhline(100.0, linestyle=":", linewidth=1.0, label="exact recovery")
-    ax_centres.plot(blob - offset, h_recovery_pct, marker="o", linestyle="none", label="HARBUT")
-    ax_centres.plot(blob + offset, f_recovery_pct, marker="s", linestyle="none", label="FWI")
-    ax_centres.set_xticks(blob, [f"blob {i}" for i in blob.astype(int)])
-    ax_centres.set_ylabel("recovered wall-loss depth (%)")
-    ax_centres.set_ylim(50.0, 105.0)
-    ax_centres.grid(True, axis="y", alpha=0.2)
-    ax_centres.legend(frameon=False, ncol=3)
-    _panel_label(ax_centres, "(d)")
-
-    _save(fig, "fig05_three_blob")
-
-
-
-def make_runtime(*, echo: bool = False) -> None:
+def make_runtime() -> None:
     """Fig. 6: width-sweep timings and one non-axisymmetric case."""
     width = load_width_results(WIDTH_FILE)
-    if echo:
-        echo_root = ROOT / "data" / "processed" / "echo"
-        with np.load(echo_root / "harbut60" / "w200_d5_harbut60.npz") as h:
-            diffraction_s = float(h["harbut_wall_time_history_s"].sum())
-            initialisation_s = _scalar(h["tft_wall_time_s"])
-        with np.load(echo_root / "fwi_lbfgs" / "w200_d4_fwi_lbfgs.npz") as f:
-            inversion_s = float(f["stage_wall_time_s"].sum())
-        case_label = "Echo reconstruction (workstation B)"
-    else:
-        three = load_three_blob_results(THREE_FILE)
-        diffraction_s = _scalar(three["harbut_time_s"])
-        initialisation_s = _scalar(three["tft_time_s"])
-        inversion_s = _scalar(three["fwi_time_s"])
-        case_label = "three-blob reconstruction"
+    echo_root = ROOT / "data" / "processed" / "echo"
+    with np.load(echo_root / "harbut60" / "w200_d5_harbut60.npz") as h:
+        diffraction_s = float(h["harbut_wall_time_history_s"].sum())
+        initialisation_s = _scalar(h["tft_wall_time_s"])
+    with np.load(echo_root / "fwi_lbfgs" / "w200_d4_fwi_lbfgs.npz") as f:
+        inversion_s = float(f["stage_wall_time_s"].sum())
+    case_label = "Echo reconstruction (workstation B)"
     combined_s = diffraction_s + initialisation_s
 
     colours = plt.rcParams["axes.prop_cycle"].by_key()["color"]
@@ -412,7 +300,7 @@ def make_runtime(*, echo: bool = False) -> None:
         x, f_time, marker="^", color=method_colours[2], label="FWI"
     )
     axes[0].set_xticks(x, width_labels)
-    axes[0].set_xlabel("Hann width, W (mm)" + (" (workstation A)" if echo else ""))
+    axes[0].set_xlabel("Hann width, W (mm) (workstation A)")
     axes[0].set_ylabel("wall-clock time (s)")
     axes[0].grid(True, which="both", alpha=0.2)
     axes[0].legend(
@@ -485,7 +373,7 @@ def main() -> None:
                         help="Regenerate only Fig. 6, using the local Echo timings in panel (b).")
     args = parser.parse_args()
     if args.echo_runtime:
-        make_runtime(echo=True)
+        make_runtime()
         return
     print(f"Benchmark root: {ROOT}")
     print("Reading frozen results only; no inversion will be run.\n")
@@ -496,8 +384,6 @@ def main() -> None:
     make_width_summary()
     make_depth_profiles()
     make_depth_summary()
-    make_three_blob()
-    make_runtime()
 
     print("\nDone.")
 

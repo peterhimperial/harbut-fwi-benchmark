@@ -28,17 +28,6 @@ DEPTH_REQUIRED = (
     "fwi_factorizations",
 )
 
-THREE_REQUIRED = (
-    "schema_version", "true_x_m", "true_y_m", "true_thickness_m",
-    "harbut_x_m", "harbut_y_m", "harbut_thickness_m", "fwi_x_m",
-    "fwi_y_m", "fwi_thickness_m", "defect_centres_m",
-    "defect_widths_m", "defect_depths_m", "true_centre_thickness_m",
-    "harbut_centre_thickness_m", "fwi_centre_thickness_m",
-    "harbut_recovered_depth_fraction", "fwi_recovered_depth_fraction",
-    "harbut_rmse_m", "fwi_rmse_m", "harbut_time_s", "tft_time_s",
-    "fwi_time_s", "fwi_iterations", "fwi_factorizations",
-)
-
 
 def _load(path: str | Path, required: tuple[str, ...]) -> dict[str, np.ndarray]:
     path = Path(path)
@@ -73,29 +62,6 @@ def load_depth_results(path: str | Path) -> dict[str, np.ndarray]:
         expected = (n, 2) if key == "fwi_iterations" else (n,)
         if data[key].shape != expected:
             raise ValueError(f"{path}: {key} must have shape ({n},)")
-    return data
-
-
-def load_three_blob_results(path: str | Path) -> dict[str, np.ndarray]:
-    data = _load(path, THREE_REQUIRED)
-    for prefix in ("true", "harbut", "fwi"):
-        x = data[f"{prefix}_x_m"]
-        y = data[f"{prefix}_y_m"]
-        field = data[f"{prefix}_thickness_m"]
-        if field.shape != (x.size, y.size):
-            raise ValueError(f"{path}: {prefix} field does not match its x/y grid")
-    n = data["defect_depths_m"].size
-    if data["defect_centres_m"].shape != (n, 2):
-        raise ValueError(f"{path}: defect_centres_m must have shape ({n}, 2)")
-    for key in (
-        "defect_widths_m", "true_centre_thickness_m",
-        "harbut_centre_thickness_m", "fwi_centre_thickness_m",
-        "harbut_recovered_depth_fraction", "fwi_recovered_depth_fraction",
-    ):
-        if data[key].shape != (n,):
-            raise ValueError(f"{path}: {key} must have shape ({n},)")
-    if data["fwi_iterations"].shape != (2,):
-        raise ValueError(f"{path}: fwi_iterations must have shape (2,)")
     return data
 
 

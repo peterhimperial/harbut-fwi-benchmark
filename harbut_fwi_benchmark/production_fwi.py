@@ -52,6 +52,16 @@ def _load_case_frequency_data(
     return measurement.exact_at(FREQUENCIES), measurement.array_xy_m
 
 
+def load_calibration():
+    """Load the saved per-path calibration at the production frequencies."""
+    with np.load(fwi_support.CHECKPOINT_FILE,allow_pickle=False) as c:
+        qall=np.asarray(c["calibration_factor"],complex)
+        vall=np.asarray(c["calibration_valid"],bool)
+        fall=np.asarray(c["calibration_frequencies_hz"],float)
+        idx=[fwi_support.frequency_index(fall,float(f)) for f in FREQUENCIES]
+        return qall[idx],vall[idx]
+
+
 def _production_config(frequency: float):
     config, cp0, thickness_curve, phase_curve = fwi_support.make_config(frequency)
     return (

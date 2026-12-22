@@ -7,7 +7,6 @@ import re
 
 from harbut_fwi_benchmark.paper_results import (
     load_depth_results,
-    load_three_blob_results,
     load_width_results,
 )
 
@@ -27,10 +26,6 @@ def _commit(text, name):
     return m.group(1) if m else "UNKNOWN"
 
 
-def _fmt_iters(d):
-    return f"{d.get(35, '?')}/{d.get(60, '?')}"
-
-
 def main():
     provenance = PROVENANCE.read_text()
     benchmark_commit = _commit(provenance, "benchmark")
@@ -40,7 +35,6 @@ def main():
 
     width = load_width_results(PAPER_RESULTS / "width_sweep.npz")
     depth = load_depth_results(PAPER_RESULTS / "depth_sweep.npz")
-    three = load_three_blob_results(PAPER_RESULTS / "three_blob.npz")
 
     def row_from(data, i, case, width_mm, depth_mm, wavelength_ratio):
         h_time = float(data["harbut_time_s"][i])
@@ -71,24 +65,6 @@ def main():
         row_from(depth, i, f"D{int(d)}", depth["width_mm"], d, depth["width_over_lambda"])
         for i, d in enumerate(depth["depths_mm"])
     ]
-
-    three_rows = []
-    for i in range(three["defect_depths_m"].size):
-        three_rows.append({
-            "blob": i + 1,
-            "true_mm": 1e3 * three["true_centre_thickness_m"][i],
-            "h_mm": 1e3 * three["harbut_centre_thickness_m"][i],
-            "f_mm": 1e3 * three["fwi_centre_thickness_m"][i],
-            "h_recovery_pct": 100 * three["harbut_recovered_depth_fraction"][i],
-            "f_recovery_pct": 100 * three["fwi_recovered_depth_fraction"][i],
-        })
-    h_three_time = float(three["harbut_time_s"])
-    f_three_time = float(three["fwi_time_s"])
-    h_three_rmse = 1e3 * float(three["harbut_rmse_m"])
-    f_three_rmse = 1e3 * float(three["fwi_rmse_m"])
-    three_ratio = f_three_time / h_three_time
-    three_factorizations = int(three["fwi_factorizations"])
-    three_iters = {35: int(three["fwi_iterations"][0]), 60: int(three["fwi_iterations"][1])}
 
     # Machine-readable combined table.
     fieldnames = [
@@ -121,7 +97,7 @@ def main():
     lines = []
     lines.append("# Frozen HARBUT–FWI benchmark results")
     lines.append("")
-    lines.append("Historical baseline for the earlier scalar-calibrated HARBUT and three-blob runs.")
+    lines.append("Historical baseline for the earlier scalar-calibrated HARBUT runs.")
     lines.append("The current manuscript uses the [paper figure snapshot](data/paper_results/README.md).")
     lines.append("")
     lines.append(
@@ -194,50 +170,6 @@ def main():
         )
 
     lines.append("")
-    lines.append("## Three-blob case")
-    lines.append("")
-    lines.append(
-        "Centre values below use bilinear interpolation of both reconstructed "
-        "fields at the exact prescribed blob centres; analytical centre truths "
-        "are therefore 6, 7 and 5 mm."
-    )
-    lines.append("")
-    lines.append(
-        "| Blob | True (mm) | HARBUT (mm) | FWI (mm) | "
-        "H recovery (%) | FWI recovery (%) |"
-    )
-    lines.append("|---:|---:|---:|---:|---:|---:|")
-
-    for r in three_rows:
-        lines.append(
-            f"| {r['blob']} | {r['true_mm']:.3f} | "
-            f"{r['h_mm']:.3f} | {r['f_mm']:.3f} | "
-            f"{r['h_recovery_pct']:.1f} | {r['f_recovery_pct']:.1f} |"
-        )
-
-    lines.append("")
-    lines.append(
-        f"- HARBUT final RMSE: **{h_three_rmse:.3f} mm**"
-    )
-    lines.append(
-        f"- FWI final RMSE: **{f_three_rmse:.3f} mm**"
-    )
-    lines.append(
-        f"- HARBUT reconstruction time: **{h_three_time:.2f} s**"
-    )
-    lines.append(
-        f"- FWI inversion time: **{f_three_time/60:.1f} min**"
-    )
-    lines.append(
-        f"- FWI/HARBUT inversion-time ratio: **{three_ratio:.0f}×**"
-    )
-    lines.append(
-        f"- FWI iterations 35/60 kHz: **{_fmt_iters(three_iters)}**"
-    )
-    lines.append(
-        f"- FWI model factorisations: **{three_factorizations}**"
-    )
-    lines.append("")
     lines.append("## Notes")
     lines.append("")
     lines.append(
@@ -247,11 +179,6 @@ def main():
     lines.append(
         "- Acoustic FWI uses 35→60 kHz continuation; 60 kHz sets the final "
         "spatial bandwidth in the controlled comparison."
-    )
-    lines.append(
-        "- Three-blob FWI stage 1 met the prescribed relative-change threshold "
-        "on its final permitted iteration. The saved `stage_converged=False` "
-        "is a known reporting edge case, not a failed reconstruction."
     )
     lines.append(
         "- Timing ratios use same-machine production runs on `workstation A`."

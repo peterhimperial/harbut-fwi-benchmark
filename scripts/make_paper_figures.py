@@ -1,4 +1,4 @@
-"""Regenerate the v1.9 paper figures and tables from saved arrays."""
+"""Regenerate the paper figures and tables from saved arrays."""
 
 import argparse
 import csv

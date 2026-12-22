@@ -12,8 +12,7 @@ from acoustic_fwi import FWIConfig, Grid2D
 from harbut_fwi_benchmark import fwi_support, production_fwi
 from harbut_fwi_benchmark.case import DEFAULT_CASE
 from harbut_fwi_benchmark.measurements import load_measurements
-from harbut_fwi_benchmark.production_fwi_three_blob import calibration
-from harbut_fwi_benchmark.production_harbut_three_blob import run_full_acquisition
+from harbut_fwi_benchmark.production_harbut_full import run_full_acquisition
 
 ROOT = Path("data/processed/echo")
 TRUTH = Path("data/pogo/echo/full/a0_50k_echo_full_truth.mat")
@@ -56,7 +55,7 @@ def main():
         inversion_radius = DEFAULT_CASE.array_radius - (
             fwi_support.INVERSION_EDGE_MARGIN_CELLS * fwi_support.GRID_SPACING
         )
-        q, valid = calibration()
+        q, valid = production_fwi.load_calibration()
         production_fwi._run_case(
             WIDTH_MM, measurement.exact_at(production_fwi.FREQUENCIES),
             measurement.array_xy_m, q, valid, grid.x, grid.y,

@@ -1,24 +1,18 @@
-"""Three-defect configuration for the shared HARBUT production implementation."""
+"""Full-acquisition HARBUT using the shared production implementation."""
 from pathlib import Path
 from time import perf_counter
 import numpy as np
 from harbut import guided_wave as gw
 from harbut_fwi_benchmark.arrival_times import dispersion_corrected_threshold_arrival_times
-from harbut_fwi_benchmark.case import DEFAULT_CASE, THREE_BLOB_DEFINITIONS, three_blob_thickness_xy
+from harbut_fwi_benchmark.case import DEFAULT_CASE
 from harbut_fwi_benchmark.measurements import load_measurements
 from harbut_fwi_benchmark.fwi_data import calibrate_homogeneous_paths
 from harbut_fwi_benchmark.harbut_data import complex_relative_rms, homogeneous_incident_field, near_pair_taper, pair_distances
 from harbut_fwi_benchmark import production_harbut
 
-MEASUREMENT_FILE = Path("data/measurements/three_blob.npz")
-OUTPUT_ROOT = Path("data/processed/three_blob/harbut60")
-OUTPUT_FILE = OUTPUT_ROOT / "three_blob_harbut60.npz"
-
-def sample(field,gx,gy,centres):
-    return np.asarray([field[np.argmin(abs(gx-x)),np.argmin(abs(gy-y))] for x,y in centres],float)
 
 def run_full_acquisition(measurement, truth_evaluator, output_root, *, width_mm, depth_m):
-    """Run the full 256-source HARBUT configuration used for the three-blob case."""
+    """Run the full 256-source HARBUT production configuration."""
     output_root.mkdir(parents=True, exist_ok=True)
     total_fe=measurement.exact_at([production_harbut.HARBUT_FREQUENCY])[0]
     band_f=measurement.band_frequencies_hz
@@ -97,35 +91,3 @@ def run_full_acquisition(measurement, truth_evaluator, output_root, *, width_mm,
     )
 
     return result, brt_arrival_wall_time_s
-
-
-def run_three_blob():
-    truth_eval = three_blob_thickness_xy
-    result, brt_arrival_wall_time_s = run_full_acquisition(
-        load_measurements(MEASUREMENT_FILE),
-        lambda x, y, _case, variant: truth_eval(x, y),
-        OUTPUT_ROOT,
-        width_mm=80,
-        depth_m=4e-3,
-    )
-    blobs = np.asarray(THREE_BLOB_DEFINITIONS, float)
-    centres, widths, depths = blobs[:, :2], blobs[:, 2], blobs[:, 3]
-
-    gx=np.asarray(result["gx"]); gy=np.asarray(result["gy"]); final=np.asarray(result["final_thickness"])
-    xx,yy=np.meshgrid(gx,gy,indexing="ij"); true=truth_eval(xx,yy)
-    tc=sample(true,gx,gy,centres); rc=sample(final,gx,gy,centres); recovery=(DEFAULT_CASE.thickness-rc)/depths
-    with np.load(result["output_file"],allow_pickle=False) as d:
-        np.savez_compressed(OUTPUT_FILE,frequency_hz=np.asarray(production_harbut.HARBUT_FREQUENCY),gx=gx,gy=gy,true_thickness=true,
-            thickness_stages=np.asarray(d["thickness_stages"]),final_thickness=final,analysis_mask=np.asarray(d["analysis_mask"]),
-            tft_gx=np.asarray(d["tft_gx"]),tft_gy=np.asarray(d["tft_gy"]),tft_thickness=np.asarray(d["tft_thickness"]),
-            tft_delay_s=np.asarray(d["tft_delay_s"]),brt_threshold_delay_s=np.asarray(d["brt_threshold_delay_s"]),
-            brt_arrival_wall_time_s=np.asarray(brt_arrival_wall_time_s),
-            q_history=np.asarray(d["q_history"]),rmse_history=np.asarray(d["rmse_history"]),
-            harbut_wall_time_history_s=np.asarray(d["harbut_wall_time_history_s"]),tft_wall_time_s=np.asarray(d["tft_wall_time_s"]),
-            calibration_factor=d["calibration_factor"],calibration_valid=d["calibration_valid"],
-            calibration_relative_rms=d["calibration_relative_rms"],
-            blob_centres_m=centres,blob_widths_m=widths,blob_depths_m=depths,
-            true_blob_centre_thickness_m=tc,reconstructed_blob_centre_thickness_m=rc,recovered_blob_depth_fraction=recovery)
-    for i,(a,b,r) in enumerate(zip(tc,rc,recovery),1):
-        print(f"blob {i}: true={a*1e3:.3f} mm, reconstructed={b*1e3:.3f} mm, depth recovery={100*r:.1f}%")
-    print(f"Saved {OUTPUT_FILE}")

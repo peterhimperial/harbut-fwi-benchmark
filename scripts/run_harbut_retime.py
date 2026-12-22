@@ -15,7 +15,7 @@ from harbut_fwi_benchmark import production_harbut as harbut
 from harbut_fwi_benchmark.case import DEFAULT_CASE
 from harbut_fwi_benchmark.measurements import load_measurements
 from harbut_fwi_benchmark.paper_results import load_depth_results, load_width_results
-from harbut_fwi_benchmark.production_harbut_three_blob import run_full_acquisition
+from harbut_fwi_benchmark.production_harbut_full import run_full_acquisition
 
 
 DEFAULT_OUTPUT = Path("data/processed/harbut_retime_v19")

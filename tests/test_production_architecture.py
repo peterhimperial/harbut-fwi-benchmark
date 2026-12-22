@@ -6,10 +6,8 @@ ROOT = Path(__file__).resolve().parents[1]
 CANONICAL_RUNNERS = (
     "run_harbut_width_sweep.py",
     "run_harbut_depth_case.py",
-    "run_harbut_three_blob.py",
     "run_fwi_width_sweep.py",
     "run_fwi_depth_case.py",
-    "run_fwi_three_blob.py",
 )
 
 

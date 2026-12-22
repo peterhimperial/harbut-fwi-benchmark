@@ -3,15 +3,11 @@ data/pogo/*
 data/processed/*
 !data/processed/.gitkeep
 
-# Local extraction regression copies; keep the canonical measurement NPZ only.
-data/measurements/*.pre_optimisation.npz
-data/measurements/*.optimised.npz
+# Full 256-source acquisitions are too large for Git.
+data/measurements/*.npz
+!data/measurements/homogeneous.npz
 
-# Full non-axisymmetric processed FE acquisition is released separately.
-data/measurements/three_blob.npz
-
-# Echo acquisition and raw run logs are archived privately.
-data/measurements/echo.npz
+# Raw run logs and local output.
 /*.log
 /local/
 /paper-output/
