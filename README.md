@@ -10,6 +10,9 @@ full-elastic guided-wave measurements. The solvers are maintained separately in
 [acoustic-FWI](https://github.com/peterhimperial/acoustic-fwi) and
 [eikonal-solver](https://github.com/peterhimperial/eikonal-solver).
 
+This repository is archived on Zenodo:
+[10.5281/zenodo.25527274](https://doi.org/10.5281/zenodo.25527274) (v1.0.0).
+
 ## Regenerate the paper figures and tables
 
 From a checkout with Python 3.10 or later:
