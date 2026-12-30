@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare extracted BRT delays with the known axisymmetric benchmark truth.
 
-This is a diagnostic only.  It does not alter the benchmark data or run TFT.
+This is a diagnostic only.  It does not alter the benchmark data or run ray tomography.
 The 'truth' curve is the straight-ray integral of the known local A0 group
 slowness through the benchmark thickness field at 50 kHz.
 """
@@ -32,7 +32,7 @@ def _material_kwargs() -> dict[str, float]:
 
 def _straight_ray_truth(array_xy: np.ndarray) -> np.ndarray:
     """Known relative travel time for straight chords through the true model."""
-    frequency = DEFAULT_CASE.tft_frequency
+    frequency = DEFAULT_CASE.ray_tomography_frequency
     material = _material_kwargs()
 
     thickness_curve = np.linspace(

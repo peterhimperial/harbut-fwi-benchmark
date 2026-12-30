@@ -26,11 +26,11 @@ records the repository revisions actually used for completed production runs.
 - Validated eikonal dependency: `eikonal-solver v0.1.0`, commit
   `dc45d626db25739272f2f4a415d5dd7fcbaafab5`
 - Validation: the public release was validated in both Python and MATLAB,
-  including TFT and background-corrected operation with the public
+  including ray tomography and background-corrected operation with the public
   eikonal-solver, direct C++ tests and frozen regression comparisons.
 - Release compatibility: release preparation added input and API validation,
   documentation, tests, licensing and release hygiene. No intended valid-input
-  HARBUT or TFT numerical behaviour changed.
+  HARBUT or ray tomography numerical behaviour changed.
 
 Historical HARBUT commits recorded for completed production runs remain the
 authoritative run provenance and are not replaced by this public release
@@ -42,7 +42,7 @@ revision.
 - Release/tag: `v0.1.0`
 - Public reproducibility commit: `dc45d626db25739272f2f4a415d5dd7fcbaafab5`
 - Validation: `v0.1.0` is the validated public reproducibility version. It has
-  been checked against HARBUT in both Python and MATLAB, including TFT,
+  been checked against HARBUT in both Python and MATLAB, including ray tomography,
   background propagation and frozen regression comparisons.
 
 The historical production provenance did not record the exact eikonal-solver

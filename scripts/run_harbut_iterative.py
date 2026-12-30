@@ -23,7 +23,7 @@ from harbut_fwi_benchmark.harbut_data import convergence_q
 RUN_MODE = "axisymmetric"
 DATA_ROOT = Path("data/processed")
 PROCESSED_FILE = DATA_ROOT / f"a0_50k_{RUN_MODE}_processed.npz"
-TFT_FILE = DATA_ROOT / f"a0_50k_{RUN_MODE}_tft.npz"
+RAY_TOMOGRAPHY_FILE = DATA_ROOT / f"a0_50k_{RUN_MODE}_ray_tomography.npz"
 STAGE1_FILE = DATA_ROOT / f"a0_50k_{RUN_MODE}_harbut_stage1.npz"
 OUTPUT_FILE = DATA_ROOT / f"a0_50k_{RUN_MODE}_harbut_iterative.npz"
 PLOT_FILE = DATA_ROOT / "plots" / f"a0_50k_{RUN_MODE}_harbut_iterative.png"
@@ -113,7 +113,7 @@ def _plot_field(ax, gx, gy, field, title, *, vmin=4.5, vmax=10.0):
 
 def main() -> None:
     processed = np.load(PROCESSED_FILE, allow_pickle=False)
-    tft = np.load(TFT_FILE, allow_pickle=False)
+    ray_tomography = np.load(RAY_TOMOGRAPHY_FILE, allow_pickle=False)
     stage1 = np.load(STAGE1_FILE, allow_pickle=False)
 
     array_xy = np.asarray(processed["array_xy"], dtype=float)
@@ -260,13 +260,13 @@ def main() -> None:
     print(f"Saved {OUTPUT_FILE}")
 
     PLOT_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tft_gx = np.asarray(tft["gx"], dtype=float)
-    tft_gy = np.asarray(tft["gy"], dtype=float)
-    tft_thickness = np.asarray(tft["thickness"], dtype=float)
+    ray_tomography_gx = np.asarray(ray_tomography["gx"], dtype=float)
+    ray_tomography_gy = np.asarray(ray_tomography["gy"], dtype=float)
+    ray_tomography_thickness = np.asarray(ray_tomography["thickness"], dtype=float)
 
     fig, axes = plt.subplots(2, 3, figsize=(14, 9), constrained_layout=True)
     _plot_field(axes[0, 0], gx, gy, true_thickness, "True thickness")
-    _plot_field(axes[0, 1], tft_gx, tft_gy, tft_thickness, "30-iteration TFT")
+    _plot_field(axes[0, 1], ray_tomography_gx, ray_tomography_gy, ray_tomography_thickness, "30-iteration ray tomography")
     _plot_field(axes[0, 2], gx, gy, thickness_stages[0], "HARBUT stage 1")
     _plot_field(axes[1, 0], gx, gy, thickness_stages[1], "HARBUT stage 2")
     _plot_field(axes[1, 1], gx, gy, thickness_stages[3], "HARBUT stage 4")
@@ -277,10 +277,10 @@ def main() -> None:
 
     dr = dx
     r_true, true_profile = _radial_mean(gx, gy, true_thickness, dr=dr)
-    r_tft, tft_profile = _radial_mean(tft_gx, tft_gy, tft_thickness, dr=dr)
+    r_ray_tomography, ray_tomography_profile = _radial_mean(ray_tomography_gx, ray_tomography_gy, ray_tomography_thickness, dr=dr)
     profile_figure, profile_axis = plt.subplots(figsize=(8, 5), constrained_layout=True)
     profile_axis.plot(r_true*1e3, true_profile*1e3, label="true")
-    profile_axis.plot(r_tft*1e3, tft_profile*1e3, label="TFT")
+    profile_axis.plot(r_ray_tomography*1e3, ray_tomography_profile*1e3, label="Ray tomography")
     for stage_index in (0, 1, 3, 7):
         radius_stage, profile = _radial_mean(
             gx, gy, thickness_stages[stage_index], dr=dr

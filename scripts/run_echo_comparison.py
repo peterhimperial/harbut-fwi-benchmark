@@ -70,7 +70,9 @@ def main():
             data, truth, harbut, fwi, (0.0, h["rmse_history"][-1]*1000, f["rmse_mm"][-1]),
         )
         print(f"HARBUT diffraction (s): {np.sum(h['harbut_wall_time_history_s']):.2f}")
-        print(f"HARBUT starting model (s): {float(h['tft_wall_time_s']):.2f}")
+        # Runs saved before v1.0.1 use the earlier key name.
+        start_key = "ray_tomography_wall_time_s" if "ray_tomography_wall_time_s" in h else "tft_wall_time_s"
+        print(f"HARBUT starting model (s): {float(h[start_key]):.2f}")
         print(f"FWI inversion (min): {np.sum(f['stage_wall_time_s']) / 60:.2f}")
         print(f"FWI accepted iterations (35/60 kHz): {len(f['alpha_35k'])}/{len(f['alpha_60k'])}")
         print(f"FWI factorisations: {np.sum(f['model_factorizations'])}")

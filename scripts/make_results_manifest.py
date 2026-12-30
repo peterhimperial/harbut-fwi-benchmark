@@ -38,7 +38,7 @@ def main():
 
     def row_from(data, i, case, width_mm, depth_mm, wavelength_ratio):
         h_time = float(data["harbut_time_s"][i])
-        tft_time = float(data["tft_time_s"][i])
+        ray_tomography_time = float(data["ray_tomography_time_s"][i])
         f_time = float(data["fwi_time_s"][i])
         iterations = data["fwi_iterations"][i]
         return {
@@ -50,9 +50,9 @@ def main():
             "f_recovery_pct": 100 * float(data["fwi_recovered_depth_fraction"][i]),
             "h_rmse_mm": 1e3 * float(data["harbut_rmse_m"][i]),
             "f_rmse_mm": 1e3 * float(data["fwi_rmse_m"][i]),
-            "h_time_s": h_time, "tft_time_s": tft_time, "f_time_s": f_time,
+            "h_time_s": h_time, "ray_tomography_time_s": ray_tomography_time, "f_time_s": f_time,
             "f_over_h": f_time / h_time,
-            "f_over_h_plus_tft": f_time / (h_time + tft_time),
+            "f_over_h_plus_ray_tomography": f_time / (h_time + ray_tomography_time),
             "f_iters": f"{int(iterations[0])}/{int(iterations[1])}",
             "factorizations": int(data["fwi_factorizations"][i]),
         }
@@ -79,10 +79,10 @@ def main():
         "h_rmse_mm",
         "f_rmse_mm",
         "h_time_s",
-        "tft_time_s",
+        "ray_tomography_time_s",
         "f_time_s",
         "f_over_h",
-        "f_over_h_plus_tft",
+        "f_over_h_plus_ray_tomography",
         "f_iters",
         "factorizations",
     ]
@@ -115,12 +115,12 @@ def main():
     lines.append(f"- acoustic-fwi: `{fwi_commit}`")
     lines.append(f"- harbut: `{harbut_commit}`")
     lines.append(f"- eikonal-solver: `{eikonal_commit}`")
-    lines.append("- Timing machine: `workstation A`")
+    lines.append("- Timing machine: workstation A")
     lines.append("- Full hardware record: `timing_workstation_a_system.txt`")
     lines.append("")
     lines.append(
         "Primary HARBUT timing is the eight-stage iterative reconstruction only. "
-        "TFT initialisation is reported separately. FWI time is the complete "
+        "Ray tomography initialisation is reported separately. FWI time is the complete "
         "35→60 kHz inversion time stored by the production runs."
     )
     lines.append("")
@@ -129,7 +129,7 @@ def main():
     lines.append(
         "| W (mm) | W/λ60 | H centre (mm) | FWI centre (mm) | "
         "H recovery (%) | FWI recovery (%) | H RMSE (mm) | FWI RMSE (mm) | "
-        "H time (s) | TFT (s) | FWI (min) | FWI/H | FWI/(TFT+H) | FWI iters 35/60 |"
+        "H time (s) | Ray tomography (s) | FWI (min) | FWI/H | FWI/(ray tomography+H) | FWI iters 35/60 |"
     )
     lines.append(
         "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|"
@@ -141,9 +141,9 @@ def main():
             f"{r['h_centre_mm']:.3f} | {r['f_centre_mm']:.3f} | "
             f"{r['h_recovery_pct']:.1f} | {r['f_recovery_pct']:.1f} | "
             f"{r['h_rmse_mm']:.3f} | {r['f_rmse_mm']:.3f} | "
-            f"{r['h_time_s']:.2f} | {r['tft_time_s']:.2f} | "
+            f"{r['h_time_s']:.2f} | {r['ray_tomography_time_s']:.2f} | "
             f"{r['f_time_s']/60:.1f} | {r['f_over_h']:.0f}× | "
-            f"{r['f_over_h_plus_tft']:.0f}× | {r['f_iters']} |"
+            f"{r['f_over_h_plus_ray_tomography']:.0f}× | {r['f_iters']} |"
         )
 
     lines.append("")
@@ -152,7 +152,7 @@ def main():
     lines.append(
         "| D (mm) | H centre (mm) | FWI centre (mm) | "
         "H recovery (%) | FWI recovery (%) | H RMSE (mm) | FWI RMSE (mm) | "
-        "H time (s) | TFT (s) | FWI (min) | FWI/H | FWI/(TFT+H) | FWI iters 35/60 |"
+        "H time (s) | Ray tomography (s) | FWI (min) | FWI/H | FWI/(ray tomography+H) | FWI iters 35/60 |"
     )
     lines.append(
         "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|"
@@ -164,9 +164,9 @@ def main():
             f"{r['h_centre_mm']:.3f} | {r['f_centre_mm']:.3f} | "
             f"{r['h_recovery_pct']:.1f} | {r['f_recovery_pct']:.1f} | "
             f"{r['h_rmse_mm']:.3f} | {r['f_rmse_mm']:.3f} | "
-            f"{r['h_time_s']:.2f} | {r['tft_time_s']:.2f} | "
+            f"{r['h_time_s']:.2f} | {r['ray_tomography_time_s']:.2f} | "
             f"{r['f_time_s']/60:.1f} | {r['f_over_h']:.0f}× | "
-            f"{r['f_over_h_plus_tft']:.0f}× | {r['f_iters']} |"
+            f"{r['f_over_h_plus_ray_tomography']:.0f}× | {r['f_iters']} |"
         )
 
     lines.append("")
@@ -181,7 +181,7 @@ def main():
         "spatial bandwidth in the controlled comparison."
     )
     lines.append(
-        "- Timing ratios use same-machine production runs on `workstation A`."
+        "- Timing ratios use same-machine production runs on workstation A."
     )
 
     OUT_MD.write_text("\n".join(lines) + "\n")

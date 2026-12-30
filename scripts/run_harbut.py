@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Calibrate the 50 kHz FE data and run the first HARBUT stage.
 
-This is the non-iterated HARBUT update using the converged TFT-derived A0 phase-
+This is the non-iterated HARBUT update using the converged ray-tomography-derived A0 phase-
 velocity map as the distorted background.  Iterative HARBUT will be layered on
 this only after calibration and the first residual reconstruction have been
 inspected.
@@ -29,7 +29,7 @@ from harbut_fwi_benchmark.harbut_data import (
 RUN_MODE = "axisymmetric"
 DATA_ROOT = Path("data/processed")
 PROCESSED_FILE = DATA_ROOT / f"a0_50k_{RUN_MODE}_processed.npz"
-TFT_FILE = DATA_ROOT / f"a0_50k_{RUN_MODE}_tft.npz"
+RAY_TOMOGRAPHY_FILE = DATA_ROOT / f"a0_50k_{RUN_MODE}_ray_tomography.npz"
 OUTPUT_FILE = DATA_ROOT / f"a0_50k_{RUN_MODE}_harbut_stage1.npz"
 PLOT_FILE = DATA_ROOT / "plots" / f"a0_50k_{RUN_MODE}_harbut_stage1.png"
 CALIBRATION_PLOT_FILE = DATA_ROOT / "plots" / f"a0_50k_{RUN_MODE}_harbut_calibration.png"
@@ -124,23 +124,23 @@ def _plot_field(ax, gx, gy, field, title, label, *, vmin=None, vmax=None):
 
 def main() -> None:
     processed = np.load(PROCESSED_FILE, allow_pickle=False)
-    tft = np.load(TFT_FILE, allow_pickle=False)
+    ray_tomography = np.load(RAY_TOMOGRAPHY_FILE, allow_pickle=False)
 
     array_xy = np.asarray(processed["array_xy"], dtype=float)
     homogeneous_fe = np.asarray(processed["harbut_incident"], dtype=np.complex128)
     total_fe = np.asarray(processed["harbut_total"], dtype=np.complex128)
     frequency = float(np.asarray(processed["harbut_frequency_hz"]))
 
-    cp0 = float(np.asarray(tft["nominal_phase_velocity"]))
-    tft_phase_velocity = np.asarray(tft["phase_velocity"], dtype=float)
-    tft_gx = np.asarray(tft["gx"], dtype=float)
-    tft_gy = np.asarray(tft["gy"], dtype=float)
+    cp0 = float(np.asarray(ray_tomography["nominal_phase_velocity"]))
+    ray_tomography_phase_velocity = np.asarray(ray_tomography["phase_velocity"], dtype=float)
+    ray_tomography_gx = np.asarray(ray_tomography["gx"], dtype=float)
+    ray_tomography_gy = np.asarray(ray_tomography["gy"], dtype=float)
 
     # The bounded group->thickness mapping deliberately left genuinely
-    # out-of-range TFT pixels as NaN.  For propagation, those pixels carry no
+    # out-of-range ray tomography pixels as NaN.  For propagation, those pixels carry no
     # justified contrast, so revert them to the homogeneous A0 phase velocity.
     background_phase_velocity = np.where(
-        np.isfinite(tft_phase_velocity), tft_phase_velocity, cp0
+        np.isfinite(ray_tomography_phase_velocity), ray_tomography_phase_velocity, cp0
     )
 
     theoretical_incident = homogeneous_incident_field(
@@ -207,8 +207,8 @@ def main() -> None:
         gy,
         K_LIMITS,
         background_velocity=background_phase_velocity,
-        background_gx=tft_gx,
-        background_gy=tft_gy,
+        background_gx=ray_tomography_gx,
+        background_gy=ray_tomography_gy,
     )
     elapsed = perf_counter() - start
     phase_velocity_raw = np.asarray(phase_velocity_raw, dtype=float)
@@ -276,8 +276,8 @@ def main() -> None:
         "True remaining thickness", "thickness (mm)", vmin=5.5, vmax=10.5,
     )
     _plot_field(
-        axes[0, 1], tft_gx, tft_gy, np.asarray(tft["thickness"])*1e3,
-        "30-iteration TFT background", "thickness (mm)", vmin=5.5, vmax=10.5,
+        axes[0, 1], ray_tomography_gx, ray_tomography_gy, np.asarray(ray_tomography["thickness"])*1e3,
+        "30-iteration ray tomography background", "thickness (mm)", vmin=5.5, vmax=10.5,
     )
     _plot_field(
         axes[1, 0], gx, gy, thickness*1e3,

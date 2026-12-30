@@ -7,13 +7,13 @@ For each width this script:
 
 1. extracts the 60 kHz complex field and a procHistTt-style 50 kHz arrival delay;
 2. expands the one-shot axisymmetric profile to the full 256 x 256 matrix;
-3. runs the density-paper-style 10-iteration regularised TFT background at 50 kHz;
-4. maps that TFT thickness background to 60 kHz A0 phase velocity;
+3. runs the density-paper-style 10-iteration regularised ray tomography background at 50 kHz;
+4. maps that ray tomography thickness background to 60 kHz A0 phase velocity;
 5. calibrates the 60 kHz FE field to the homogeneous HARBUT Green field;
 6. runs eight iterative HARBUT stages at 60 kHz;
 7. writes per-case data plus arrival-time, resolution and radial-profile figures.
 
-The TFT background uses the density-paper-style dispersion-corrected arrival
+The ray tomography background uses the density-paper-style dispersion-corrected arrival
 measurement from the existing 50 kHz Hann-pulse FE data.  Only its inferred
 thickness is carried to 60 kHz; the HARBUT waveform inversion itself uses the
 60 kHz complex data throughout.
@@ -63,21 +63,21 @@ ARRIVAL_PLOT_FILE = PLOT_ROOT / "harbut60_width_sweep_arrivals.png"
 # Headline comparison frequency.  The lower FWI frequencies are continuation
 # frequencies; 60 kHz sets the final spatial bandwidth for the controlled test.
 HARBUT_FREQUENCY = 60e3
-TFT_FREQUENCY = DEFAULT_CASE.tft_frequency
+RAY_TOMOGRAPHY_FREQUENCY = DEFAULT_CASE.ray_tomography_frequency
 BRT_RESYNTHESIS_BAND = DEFAULT_CASE.brt_resynthesis_band
 BRT_ARRIVAL_METHOD = "threshold"
 
 # Established HARBUT settings from the validated 50 kHz workflow.
-TFT_GRID_SPACING = 4e-3
-TFT_GRID_EXTENT = 1.1 * DEFAULT_CASE.array_radius
-TFT_ITERATIONS = 10
-TFT_GRADIENT_SCALE = 2.0
-TFT_TV_WEIGHT = 0.0
-TFT_FIRST_WEIGHT_RMS_SCALE = 1.8e-3
-TFT_SECOND_WEIGHT_RMS_SCALE = 1.8e-4
-TFT_THICKNESS_BOUNDS = (5.5e-3, 10.5e-3)
-TFT_TAPER_START_FRACTION = DEFAULT_TAPER_START_FRACTION
-TFT_TAPER_END_FRACTION = DEFAULT_TAPER_END_FRACTION
+RAY_TOMOGRAPHY_GRID_SPACING = 4e-3
+RAY_TOMOGRAPHY_GRID_EXTENT = 1.1 * DEFAULT_CASE.array_radius
+RAY_TOMOGRAPHY_ITERATIONS = 10
+RAY_TOMOGRAPHY_GRADIENT_SCALE = 2.0
+RAY_TOMOGRAPHY_TV_WEIGHT = 0.0
+RAY_TOMOGRAPHY_FIRST_WEIGHT_RMS_SCALE = 1.8e-3
+RAY_TOMOGRAPHY_SECOND_WEIGHT_RMS_SCALE = 1.8e-4
+RAY_TOMOGRAPHY_THICKNESS_BOUNDS = (5.5e-3, 10.5e-3)
+RAY_TOMOGRAPHY_TAPER_START_FRACTION = DEFAULT_TAPER_START_FRACTION
+RAY_TOMOGRAPHY_TAPER_END_FRACTION = DEFAULT_TAPER_END_FRACTION
 
 HARBUT_GRID_SPACING = 4e-3
 HARBUT_GRID_EXTENT = 1.2 * DEFAULT_CASE.array_radius
@@ -192,14 +192,14 @@ def radial_mean(gx: np.ndarray, gy: np.ndarray, field: np.ndarray, *, dr: float)
 
 
 def _straight_ray_delay_matrix(
-    case, array_xy: np.ndarray, *, thickness_bounds=TFT_THICKNESS_BOUNDS
+    case, array_xy: np.ndarray, *, thickness_bounds=RAY_TOMOGRAPHY_THICKNESS_BOUNDS
 ) -> np.ndarray:
     """Straight-ray A0 group-delay reference for the known axisymmetric model."""
     thickness_curve, _, group_curve = _dispersion_lookup(
-        TFT_FREQUENCY, thickness_bounds[0], thickness_bounds[1]
+        RAY_TOMOGRAPHY_FREQUENCY, thickness_bounds[0], thickness_bounds[1]
     )
     _, cg0 = gw.velocities(
-        TFT_FREQUENCY, DEFAULT_CASE.thickness, "A0", **_material_kwargs()
+        RAY_TOMOGRAPHY_FREQUENCY, DEFAULT_CASE.thickness, "A0", **_material_kwargs()
     )
     cg0 = float(np.asarray(cg0))
 
@@ -240,26 +240,26 @@ def _source0_half_profile(matrix: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return separation_deg, matrix[receiver_indices, 0]
 
 
-def _run_tft(
+def _run_ray_tomography(
     group_delay: np.ndarray,
     array_xy: np.ndarray,
     *,
-    thickness_bounds=TFT_THICKNESS_BOUNDS,
+    thickness_bounds=RAY_TOMOGRAPHY_THICKNESS_BOUNDS,
 ):
     gx, gy = tomography_grid(
-        DEFAULT_CASE, spacing=TFT_GRID_SPACING, extent=TFT_GRID_EXTENT
+        DEFAULT_CASE, spacing=RAY_TOMOGRAPHY_GRID_SPACING, extent=RAY_TOMOGRAPHY_GRID_EXTENT
     )
     _, cg50 = gw.velocities(
-        TFT_FREQUENCY, DEFAULT_CASE.thickness, "A0", **_material_kwargs()
+        RAY_TOMOGRAPHY_FREQUENCY, DEFAULT_CASE.thickness, "A0", **_material_kwargs()
     )
     cg50 = float(np.asarray(cg50))
 
     finite_delay = group_delay[np.isfinite(group_delay)]
     if finite_delay.size == 0:
-        raise ValueError("TFT delay matrix contains no finite measurements")
+        raise ValueError("Ray tomography delay matrix contains no finite measurements")
     delay_rms = float(np.sqrt(np.mean(finite_delay**2)))
-    first_weight = TFT_FIRST_WEIGHT_RMS_SCALE * delay_rms
-    second_weight = TFT_SECOND_WEIGHT_RMS_SCALE * delay_rms
+    first_weight = RAY_TOMOGRAPHY_FIRST_WEIGHT_RMS_SCALE * delay_rms
+    second_weight = RAY_TOMOGRAPHY_SECOND_WEIGHT_RMS_SCALE * delay_rms
 
     start = perf_counter()
     raw_group_velocity = np.asarray(
@@ -270,9 +270,9 @@ def _run_tft(
             array_xy,
             gx,
             gy,
-            n_iterations=TFT_ITERATIONS,
-            gradient_scale=TFT_GRADIENT_SCALE,
-            tv_weight=TFT_TV_WEIGHT,
+            n_iterations=RAY_TOMOGRAPHY_ITERATIONS,
+            gradient_scale=RAY_TOMOGRAPHY_GRADIENT_SCALE,
+            tv_weight=RAY_TOMOGRAPHY_TV_WEIGHT,
             first_weight=first_weight,
             second_weight=second_weight,
         ),
@@ -281,7 +281,7 @@ def _run_tft(
     elapsed = perf_counter() - start
 
     thickness_curve, _, group_curve = _dispersion_lookup(
-        TFT_FREQUENCY, thickness_bounds[0], thickness_bounds[1]
+        RAY_TOMOGRAPHY_FREQUENCY, thickness_bounds[0], thickness_bounds[1]
     )
     group_velocity, thickness, _, clipped = condition_brt_background(
         raw_group_velocity,
@@ -291,15 +291,15 @@ def _run_tft(
         group_velocity_curve=group_curve,
         nominal_thickness=DEFAULT_CASE.thickness,
         array_radius=DEFAULT_CASE.array_radius,
-        taper_start_fraction=TFT_TAPER_START_FRACTION,
-        taper_end_fraction=TFT_TAPER_END_FRACTION,
+        taper_start_fraction=RAY_TOMOGRAPHY_TAPER_START_FRACTION,
+        taper_end_fraction=RAY_TOMOGRAPHY_TAPER_END_FRACTION,
     )
     print(
-        f"  TFT: delay RMS={delay_rms*1e6:.3f} us, "
+        f"  Ray tomography: delay RMS={delay_rms*1e6:.3f} us, "
         f"first={first_weight:.3e}, second={second_weight:.3e}, "
         f"clipped={clipped.sum()}/{clipped.size}, "
-        f"outer taper={TFT_TAPER_START_FRACTION:.3f}--"
-        f"{TFT_TAPER_END_FRACTION:.3f} R"
+        f"outer taper={RAY_TOMOGRAPHY_TAPER_START_FRACTION:.3f}--"
+        f"{RAY_TOMOGRAPHY_TAPER_END_FRACTION:.3f} R"
     )
     return gx, gy, thickness, group_velocity, elapsed
 
@@ -320,7 +320,7 @@ def _run_harbut_case(
     truth_evaluator=remaining_thickness_xy,
     output_root: Path = OUTPUT_ROOT,
     minimum_thickness: float = MINIMUM_THICKNESS,
-    tft_thickness_bounds=TFT_THICKNESS_BOUNDS,
+    ray_tomography_thickness_bounds=RAY_TOMOGRAPHY_THICKNESS_BOUNDS,
     k_limits=K_LIMITS,
     brt_threshold_delay: np.ndarray | None = None,
     brt_cog_delay: np.ndarray | None = None,
@@ -333,10 +333,16 @@ def _run_harbut_case(
     )
 
     # Low-spatial-frequency background from the density-paper-style 50 kHz
-    # dispersion-corrected arrival-time TFT.  Carry thickness, not phase
+    # dispersion-corrected ray tomography.  Carry thickness, not phase
     # velocity, into the 60 kHz HARBUT stage.
-    tft_gx, tft_gy, tft_thickness, tft_group_velocity, tft_time = _run_tft(
-        group_delay, array_xy, thickness_bounds=tft_thickness_bounds
+    (
+        ray_tomography_gx,
+        ray_tomography_gy,
+        ray_tomography_thickness,
+        ray_tomography_group_velocity,
+        ray_tomography_time,
+    ) = _run_ray_tomography(
+        group_delay, array_xy, thickness_bounds=ray_tomography_thickness_bounds
     )
 
     thickness_curve, phase_curve, _ = _dispersion_lookup(
@@ -353,7 +359,7 @@ def _run_harbut_case(
         )
     )
     background_thickness = np.where(
-        np.isfinite(tft_thickness), tft_thickness, DEFAULT_CASE.thickness
+        np.isfinite(ray_tomography_thickness), ray_tomography_thickness, DEFAULT_CASE.thickness
     )
     background_thickness = np.clip(
         background_thickness, minimum_thickness, DEFAULT_CASE.thickness
@@ -396,8 +402,8 @@ def _run_harbut_case(
         gy,
         k_limits,
         background_velocity=background_phase,
-        background_gx=tft_gx,
-        background_gy=tft_gy,
+        background_gx=ray_tomography_gx,
+        background_gy=ray_tomography_gy,
     )
     wall_time_history[0] = perf_counter() - start
     phase_velocity = np.asarray(phase_velocity, dtype=float)
@@ -491,18 +497,18 @@ def _run_harbut_case(
         rmse_history=rmse_history,
         q_history=q_history,
         harbut_wall_time_history_s=wall_time_history,
-        tft_wall_time_s=np.asarray(tft_time),
-        tft_gx=tft_gx,
-        tft_gy=tft_gy,
-        tft_thickness=tft_thickness,
-        tft_group_velocity=tft_group_velocity,
-        tft_delay_s=np.asarray(group_delay, dtype=float),
-        tft_iterations=np.asarray(TFT_ITERATIONS),
-        tft_gradient_scale=np.asarray(TFT_GRADIENT_SCALE),
-        tft_first_weight_rms_scale=np.asarray(TFT_FIRST_WEIGHT_RMS_SCALE),
-        tft_second_weight_rms_scale=np.asarray(TFT_SECOND_WEIGHT_RMS_SCALE),
-        tft_taper_start_fraction=np.asarray(TFT_TAPER_START_FRACTION),
-        tft_taper_end_fraction=np.asarray(TFT_TAPER_END_FRACTION),
+        ray_tomography_wall_time_s=np.asarray(ray_tomography_time),
+        ray_tomography_gx=ray_tomography_gx,
+        ray_tomography_gy=ray_tomography_gy,
+        ray_tomography_thickness=ray_tomography_thickness,
+        ray_tomography_group_velocity=ray_tomography_group_velocity,
+        ray_tomography_delay_s=np.asarray(group_delay, dtype=float),
+        ray_tomography_iterations=np.asarray(RAY_TOMOGRAPHY_ITERATIONS),
+        ray_tomography_gradient_scale=np.asarray(RAY_TOMOGRAPHY_GRADIENT_SCALE),
+        ray_tomography_first_weight_rms_scale=np.asarray(RAY_TOMOGRAPHY_FIRST_WEIGHT_RMS_SCALE),
+        ray_tomography_second_weight_rms_scale=np.asarray(RAY_TOMOGRAPHY_SECOND_WEIGHT_RMS_SCALE),
+        ray_tomography_taper_start_fraction=np.asarray(RAY_TOMOGRAPHY_TAPER_START_FRACTION),
+        ray_tomography_taper_end_fraction=np.asarray(RAY_TOMOGRAPHY_TAPER_END_FRACTION),
         brt_arrival_method=np.asarray(BRT_ARRIVAL_METHOD),
         brt_arrival_threshold=np.asarray(DEFAULT_CASE.brt_arrival_threshold),
         calibrated_homogeneous=calibrated_homogeneous,
@@ -536,13 +542,13 @@ def _run_harbut_case(
         "recovered_depth_fraction": recovered_depth_fraction,
         "rmse_m": float(rmse_history[-1]),
         "q": float(q_history[-1]),
-        "tft_time_s": float(tft_time),
+        "ray_tomography_time_s": float(ray_tomography_time),
         "harbut_time_s": float(np.sum(wall_time_history)),
         "gx": gx,
         "gy": gy,
         "true_thickness": true_thickness,
         "final_thickness": final,
-        "tft_delay_s": np.asarray(group_delay, dtype=float),
+        "ray_tomography_delay_s": np.asarray(group_delay, dtype=float),
         "brt_threshold_delay_s": (
             None
             if brt_threshold_delay is None
@@ -575,7 +581,7 @@ def run_axisymmetric_cases(
     profile_plot_file: Path = PROFILE_PLOT_FILE,
     arrival_plot_file: Path = ARRIVAL_PLOT_FILE,
     minimum_thickness: float = MINIMUM_THICKNESS,
-    tft_thickness_bounds=TFT_THICKNESS_BOUNDS,
+    ray_tomography_thickness_bounds=RAY_TOMOGRAPHY_THICKNESS_BOUNDS,
     k_limits=K_LIMITS,
 ) -> None:
     output_root.mkdir(parents=True, exist_ok=True)
@@ -592,7 +598,7 @@ def run_axisymmetric_cases(
         for frequency in band_f_h
     ])
     cp_brt = float(np.asarray(gw.velocities(
-        TFT_FREQUENCY, DEFAULT_CASE.thickness, "A0", **_material_kwargs()
+        RAY_TOMOGRAPHY_FREQUENCY, DEFAULT_CASE.thickness, "A0", **_material_kwargs()
     )[0]))
     brt_source_xy = array_xy[hom_sources]
     brt_path_distance = np.linalg.norm(
@@ -673,7 +679,7 @@ def run_axisymmetric_cases(
                 f"max={finite_brt.max()*1e6:.2f} us"
             )
 
-        tft_delay = brt_delay
+        ray_tomography_delay = brt_delay
 
         case = replace(
             DEFAULT_CASE,
@@ -681,7 +687,7 @@ def run_axisymmetric_cases(
             defect_depth=defect_depth,
         )
         straight_ray_delay = _straight_ray_delay_matrix(
-            case, array_xy, thickness_bounds=tft_thickness_bounds
+            case, array_xy, thickness_bounds=ray_tomography_thickness_bounds
         )
 
         calibrated_homogeneous, calibrated_defect, q, valid = calibrate_homogeneous_paths(
@@ -697,7 +703,7 @@ def run_axisymmetric_cases(
         result = _run_harbut_case(
             width_mm,
             calibrated_defect,
-            tft_delay,
+            ray_tomography_delay,
             array_xy,
             calibrated_homogeneous,
             theoretical_incident,
@@ -709,7 +715,7 @@ def run_axisymmetric_cases(
             truth_evaluator=truth_evaluator,
             output_root=output_root,
             minimum_thickness=minimum_thickness,
-            tft_thickness_bounds=tft_thickness_bounds,
+            ray_tomography_thickness_bounds=ray_tomography_thickness_bounds,
             k_limits=k_limits,
             brt_threshold_delay=brt_delay,
             brt_straight_ray_delay=straight_ray_delay,
@@ -722,7 +728,7 @@ def run_axisymmetric_cases(
             f"centre error={result['centre_error_m']*1e3:+.3f} mm, "
             f"depth recovery={100*result['recovered_depth_fraction']:.1f}%, "
             f"HARBUT={result['harbut_time_s']:.2f} s, "
-            f"TFT={result['tft_time_s']:.2f} s"
+            f"ray tomography={result['ray_tomography_time_s']:.2f} s"
         )
         print(f"  saved {result['output_file']}")
 
@@ -734,7 +740,7 @@ def run_axisymmetric_cases(
     depth_recovery = np.asarray([r["recovered_depth_fraction"] for r in results])
     rmse = np.asarray([r["rmse_m"] for r in results])
     q = np.asarray([r["q"] for r in results])
-    tft_time = np.asarray([r["tft_time_s"] for r in results])
+    ray_tomography_time = np.asarray([r["ray_tomography_time_s"] for r in results])
     harbut_time = np.asarray([r["harbut_time_s"] for r in results])
     np.savez_compressed(
         summary_file,
@@ -750,7 +756,7 @@ def run_axisymmetric_cases(
         recovered_depth_fraction=depth_recovery,
         rmse_m=rmse,
         q=q,
-        tft_wall_time_s=tft_time,
+        ray_tomography_wall_time_s=ray_tomography_time,
         harbut_wall_time_s=harbut_time,
     )
     print("\n" + "=" * 72)

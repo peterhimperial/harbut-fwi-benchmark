@@ -82,7 +82,7 @@ def condition_brt_background(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Clip, map and taper a BRT group-velocity reconstruction.
 
-    The TFT inverse problem is unconstrained and can produce small excursions
+    The ray tomography inverse problem is unconstrained and can produce small excursions
     outside the chosen A0 group-velocity/thickness branch, particularly close
     to the array.  This helper applies the same two physical post-processing
     ideas used in the historical HARBUT workflow:

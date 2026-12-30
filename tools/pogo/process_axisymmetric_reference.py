@@ -117,7 +117,7 @@ def main() -> None:
         mask_diagonal=True,
     )
 
-    # BRT/TFT arrival times.  The density-paper-era processing operated on the
+    # Bent-ray tomography (BRT) arrival times.  The density-paper-era processing operated on the
     # defect and homogeneous spectra separately: remove homogeneous A0 dispersion
     # relative to the 50 kHz phase velocity, inverse transform, then pick the
     # relative packet arrival.  This avoids dividing by the weak spectral tails
@@ -153,7 +153,7 @@ def main() -> None:
         for frequency in band_f_h
     ])
     cp_brt = float(np.asarray(gw.velocities(
-        DEFAULT_CASE.tft_frequency, DEFAULT_CASE.thickness, "A0", **material
+        DEFAULT_CASE.ray_tomography_frequency, DEFAULT_CASE.thickness, "A0", **material
     )[0]))
     path_distance = np.linalg.norm(
         xy_h[:, None, :] - source_xy[None, :, :], axis=2
@@ -180,7 +180,7 @@ def main() -> None:
         band_f_h,
         sample_dt=DEFAULT_CASE.dt,
         n_time_samples=DEFAULT_CASE.nt,
-        centre_frequency=DEFAULT_CASE.tft_frequency,
+        centre_frequency=DEFAULT_CASE.ray_tomography_frequency,
         n_cycles=DEFAULT_CASE.n_cycles,
         threshold=DEFAULT_CASE.brt_arrival_threshold,
     )
@@ -228,7 +228,7 @@ def main() -> None:
         frequencies_hz=frequencies,
         fwi_frequencies_hz=np.asarray(DEFAULT_CASE.fwi_frequencies),
         harbut_frequency_hz=np.asarray(DEFAULT_CASE.harbut_frequency),
-        brt_frequency_hz=np.asarray(DEFAULT_CASE.tft_frequency),
+        brt_frequency_hz=np.asarray(DEFAULT_CASE.ray_tomography_frequency),
         brt_resynthesis_band_hz=np.asarray(DEFAULT_CASE.brt_resynthesis_band),
         brt_arrival_threshold=np.asarray(DEFAULT_CASE.brt_arrival_threshold),
         group_delay_band_hz=np.asarray(DEFAULT_CASE.group_delay_band),
@@ -262,8 +262,8 @@ def main() -> None:
     finite_brt = brt_delay[np.isfinite(brt_delay)]
     if finite_brt.size:
         print(
-            f"{DEFAULT_CASE.tft_frequency/1e3:.0f} kHz dispersion-corrected "
-            f"{100*DEFAULT_CASE.brt_arrival_threshold:.0f}% arrival-delay range (TFT input): "
+            f"{DEFAULT_CASE.ray_tomography_frequency/1e3:.0f} kHz dispersion-corrected "
+            f"{100*DEFAULT_CASE.brt_arrival_threshold:.0f}% arrival-delay range (ray tomography input): "
             f"{finite_brt.min()*1e6:.3f} to {finite_brt.max()*1e6:.3f} us"
         )
     finite_cog = cog_delay[np.isfinite(cog_delay)]

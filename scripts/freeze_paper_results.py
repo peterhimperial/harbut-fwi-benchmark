@@ -34,7 +34,8 @@ def _load(path: Path, required=()) -> dict[str, np.ndarray]:
         missing = [key for key in required if key not in data.files]
         if missing:
             raise ValueError(f"{path}: missing required arrays {missing}")
-        return {key: np.asarray(data[key]) for key in data.files}
+        # Runs saved before v1.0.1 use the earlier key names.
+        return {key.replace("tft_", "ray_tomography_"): np.asarray(data[key]) for key in data.files}
 
 
 def _profile(data: dict[str, np.ndarray], field: np.ndarray):
@@ -120,7 +121,8 @@ def freeze_width() -> dict[str, np.ndarray]:
         harbut_recovered_depth_fraction=np.asarray(h["recovered_depth_fraction"]),
         fwi_recovered_depth_fraction=np.asarray(f["recovered_depth_fraction"]),
         harbut_rmse_m=np.asarray(h["rmse_m"]), fwi_rmse_m=np.asarray(f["rmse_m"]),
-        harbut_time_s=np.asarray(h["harbut_wall_time_s"]), tft_time_s=np.asarray(h["tft_wall_time_s"]),
+        harbut_time_s=np.asarray(h["harbut_wall_time_s"]),
+        ray_tomography_time_s=np.asarray(h["ray_tomography_wall_time_s"]),
         fwi_time_s=np.asarray(f["wall_time_s"]),
         fwi_iterations=np.stack([_fwi_iterations(_width_detail(w, "fwi")) for w in WIDTHS_MM]),
         fwi_factorizations=np.asarray(f["model_factorizations"]),
@@ -163,7 +165,7 @@ def freeze_depth(width):
         harbut_rmse_m=h_values("rmse_m", "harbut_rmse_m"),
         fwi_rmse_m=f_values("rmse_m", "fwi_rmse_m"),
         harbut_time_s=h_values("harbut_wall_time_s", "harbut_time_s"),
-        tft_time_s=h_values("tft_wall_time_s", "tft_time_s"),
+        ray_tomography_time_s=h_values("ray_tomography_wall_time_s", "ray_tomography_time_s"),
         fwi_time_s=f_values("wall_time_s", "fwi_time_s"),
         fwi_iterations=np.stack([_fwi_iterations(_depth_detail(d, "fwi")) for d in DEPTHS_MM]),
         fwi_factorizations=f_values("model_factorizations", "fwi_factorizations").astype(np.int64),
@@ -180,7 +182,7 @@ def validate_results_csv(width, depth):
         "h_centre_mm": ("harbut_centre_thickness_m", 1e3), "f_centre_mm": ("fwi_centre_thickness_m", 1e3),
         "h_recovery_pct": ("harbut_recovered_depth_fraction", 100), "f_recovery_pct": ("fwi_recovered_depth_fraction", 100),
         "h_rmse_mm": ("harbut_rmse_m", 1e3), "f_rmse_mm": ("fwi_rmse_m", 1e3),
-        "h_time_s": ("harbut_time_s", 1), "tft_time_s": ("tft_time_s", 1),
+        "h_time_s": ("harbut_time_s", 1), "ray_tomography_time_s": ("ray_tomography_time_s", 1),
         "f_time_s": ("fwi_time_s", 1),
     }
     for prefix, result, labels in (("W", width, WIDTHS_MM), ("D", depth, DEPTHS_MM)):
@@ -199,11 +201,11 @@ def validate_results_csv(width, depth):
             if int(row["factorizations"]) != int(result["fwi_factorizations"][i]):
                 raise ValueError(f"RESULTS.csv {prefix}{label} factorisation count differs")
             h_time = float(result["harbut_time_s"][i])
-            tft_time = float(result["tft_time_s"][i])
+            ray_tomography_time = float(result["ray_tomography_time_s"][i])
             f_time = float(result["fwi_time_s"][i])
             if not np.isclose(float(row["f_over_h"]), f_time/h_time, rtol=0, atol=1e-12):
                 raise ValueError(f"RESULTS.csv {prefix}{label} FWI/HARBUT ratio differs")
-            if not np.isclose(float(row["f_over_h_plus_tft"]), f_time/(h_time+tft_time), rtol=0, atol=1e-12):
+            if not np.isclose(float(row["f_over_h_plus_ray_tomography"]), f_time/(h_time+ray_tomography_time), rtol=0, atol=1e-12):
                 raise ValueError(f"RESULTS.csv {prefix}{label} combined timing ratio differs")
     print("Validated width/depth scalar metrics against RESULTS.csv")
 

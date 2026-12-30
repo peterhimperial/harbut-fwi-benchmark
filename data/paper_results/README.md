@@ -21,8 +21,8 @@ identifiers ending in `_mm`.
 
 Contains `widths_mm`, `widths_over_lambda`, the common `depth_mm`, selected
 true/HARBUT/FWI centreline profiles with explicit x grids, centre thicknesses,
-recovered-depth fractions, whole-field RMSE values, and aggregate HARBUT, TFT
-and FWI wall-clock times, FWI iteration counts and factorisation counts. Case is
+recovered-depth fractions, whole-field RMSE values, and aggregate HARBUT, ray
+tomography and FWI wall-clock times, FWI iteration counts and factorisation counts. Case is
 the first dimension and follows increasing `widths_mm`.
 
 ## `depth_sweep.npz`
@@ -39,7 +39,8 @@ diverge.
 
 ## Current manuscript inputs
 
-`figure_inputs.npz` preserves the exact approved v19c plot arrays and tables.
+`figure_inputs.npz` preserves the exact approved plot arrays and tables. In
+v1.0.1 the ray tomography timing keys were renamed; the values are unchanged.
 Keys are grouped under `width/`, `depth/`, `echo/`, `before_after/` and `hann/`.
 The sweep groups carry the x grids, true and reconstructed profiles and accuracy
 metrics. The Echo group carries the cropped x-first maps, signed profile,

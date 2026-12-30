@@ -2,7 +2,7 @@
 """Generate the paper figures from the frozen HARBUT/FWI benchmark outputs.
 
 This script is deliberately read-only with respect to benchmark data. It does
-not run Pogo, TFT, HARBUT or FWI. By default it reads only the stable publication-facing
+not run Pogo, ray tomography, HARBUT or FWI. By default it reads only the stable publication-facing
 NPZ files under ``data/paper_results`` and writes the sweep figures
 to ``paper/figures``. The --echo-runtime option reads the local Echo
 reconstruction timings and rebuilds only Fig. 6.
@@ -287,14 +287,14 @@ def make_runtime() -> None:
     x = np.arange(width["widths_mm"].size, dtype=float)
     width_labels = [f"{value:.0f}" for value in width["widths_mm"]]
     h_time = width["harbut_time_s"]
-    tft_time = width["tft_time_s"]
+    ray_tomography_time = width["ray_tomography_time_s"]
     f_time = width["fwi_time_s"]
 
     axes[0].semilogy(
         x, h_time, marker="o", color=method_colours[0], label="iterative HARBUT"
     )
     axes[0].semilogy(
-        x, h_time + tft_time, marker="s", color=method_colours[1], label="TFT + HARBUT"
+        x, h_time + ray_tomography_time, marker="s", color=method_colours[1], label="Ray tomography + HARBUT"
     )
     axes[0].semilogy(
         x, f_time, marker="^", color=method_colours[2], label="FWI"
@@ -318,7 +318,7 @@ def make_runtime() -> None:
     # Plot the three timing definitions as separate points.
     case_x = np.arange(3, dtype=float)
     case_times = np.asarray([diffraction_s, combined_s, inversion_s])
-    case_labels = ["iterative\nHARBUT", "TFT +\nHARBUT", "FWI"]
+    case_labels = ["iterative\nHARBUT", "Ray tomography\n+ HARBUT", "FWI"]
     markers = ("o", "s", "^")
     for x_i, time_i, marker, colour in zip(case_x, case_times, markers, method_colours):
         axes[1].semilogy(
@@ -357,7 +357,7 @@ def make_runtime() -> None:
     axes[1].text(
         0.98,
         0.04,
-        f"FWI / (TFT + HARBUT) = {speedup:.0f}×",
+        f"FWI / (Ray tomography + HARBUT) = {speedup:.0f}×",
         transform=axes[1].transAxes,
         ha="right",
         va="bottom",

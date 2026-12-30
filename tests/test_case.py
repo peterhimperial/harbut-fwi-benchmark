@@ -27,7 +27,7 @@ def test_run_modes():
 
 def test_current_paper_frequencies_are_unambiguous():
     assert DEFAULT_CASE.excitation_frequency == 50e3
-    assert DEFAULT_CASE.tft_frequency == 50e3
+    assert DEFAULT_CASE.ray_tomography_frequency == 50e3
     assert DEFAULT_CASE.harbut_frequency == 60e3
     assert DEFAULT_CASE.fwi_frequencies == (35e3, 60e3)
     assert DEFAULT_CASE.processing_frequencies == (35e3, 60e3)

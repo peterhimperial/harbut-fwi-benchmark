@@ -57,11 +57,11 @@ class BenchmarkCase:
     measurement_set: str = "A0_uz"
 
     # Algorithm frequencies for the current paper comparison.
-    tft_frequency: float = 50e3
+    ray_tomography_frequency: float = 50e3
     harbut_frequency: float = 60e3
     fwi_frequencies: tuple[float, ...] = (35e3, 60e3)
 
-    # BRT/TFT arrival-time extraction.  The present Pogo excitation is already
+    # Bent-ray tomography (BRT) arrival-time extraction.  The present Pogo excitation is already
     # a 5-cycle Hann pulse.  Following the density-paper-era processing, use a
     # band around 50 kHz, remove homogeneous A0 dispersion, inverse transform
     # defect and homogeneous spectra separately, then pick their relative arrival.
@@ -100,14 +100,14 @@ class BenchmarkCase:
         if self.n_transducers < 4:
             raise ValueError("n_transducers must be at least 4")
         f_lo, f_hi = self.group_delay_band
-        if not (0.0 < f_lo < self.tft_frequency < f_hi):
+        if not (0.0 < f_lo < self.ray_tomography_frequency < f_hi):
             raise ValueError(
-                "group_delay_band must be positive and bracket tft_frequency"
+                "group_delay_band must be positive and bracket ray_tomography_frequency"
             )
         f_lo, f_hi = self.brt_resynthesis_band
-        if not (0.0 < f_lo < self.tft_frequency < f_hi):
+        if not (0.0 < f_lo < self.ray_tomography_frequency < f_hi):
             raise ValueError(
-                "brt_resynthesis_band must be positive and bracket tft_frequency"
+                "brt_resynthesis_band must be positive and bracket ray_tomography_frequency"
             )
         if not (0.0 < self.brt_arrival_threshold < 1.0):
             raise ValueError("brt_arrival_threshold must lie strictly between zero and one")
@@ -196,7 +196,7 @@ def tomography_grid(
     spacing: float = 4e-3,
     extent: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Uniform square grid for TFT/HARBUT development runs.
+    """Uniform square grid for ray tomography/HARBUT development runs.
 
     ``extent`` is the positive coordinate limit.  By default the grid extends
     10% beyond the transducer radius, keeping sources and receivers away from

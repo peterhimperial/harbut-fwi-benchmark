@@ -10,7 +10,7 @@ harbut         f304453322f9ce138d48306e7146814b9e64b521
 
 Sun 16 Aug 10:49:24 BST 2026
 workstation A
-Linux workstation A 6.8.0-136-generic #136~22.04.1-Ubuntu SMP PREEMPT_DYNAMIC Fri Jul  3 16:29:11 UTC  x86_64 x86_64 x86_64 GNU/Linux
+Linux 6.8.0-136-generic #136~22.04.1-Ubuntu SMP PREEMPT_DYNAMIC Fri Jul  3 16:29:11 UTC  x86_64 x86_64 x86_64 GNU/Linux
 CPU(s):                                  40
 On-line CPU(s) list:                     0-39
 Model name:                              Intel(R) Xeon(R) w7-3445

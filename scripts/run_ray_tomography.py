@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Run the first bent-ray TFT reconstruction for the processed FE data.
+"""Run the first bent-ray tomography reconstruction for the processed FE data.
 
-This runs the reference bent-ray TFT background used before HARBUT.  It uses
+This runs the reference bent-ray tomography background used before HARBUT.  It uses
 the relative group-delay matrix extracted from the defect/homogeneous Pogo
 spectra, reconstructs A0 group velocity, maps that explicitly to thickness,
 then maps the thickness to the 50 kHz A0 phase velocity needed as a HARBUT
@@ -30,9 +30,9 @@ from harbut_fwi_benchmark.case import (
 RUN_MODE = "axisymmetric"
 DATA_ROOT = Path("data/processed")
 INPUT_FILE = DATA_ROOT / f"a0_50k_{RUN_MODE}_processed.npz"
-OUTPUT_FILE = DATA_ROOT / f"a0_50k_{RUN_MODE}_tft.npz"
-PLOT_FILE = DATA_ROOT / "plots" / f"a0_50k_{RUN_MODE}_tft.png"
-PROFILE_PLOT_FILE = DATA_ROOT / "plots" / f"a0_50k_{RUN_MODE}_tft_radial_profile.png"
+OUTPUT_FILE = DATA_ROOT / f"a0_50k_{RUN_MODE}_ray_tomography.npz"
+PLOT_FILE = DATA_ROOT / "plots" / f"a0_50k_{RUN_MODE}_ray_tomography.png"
+PROFILE_PLOT_FILE = DATA_ROOT / "plots" / f"a0_50k_{RUN_MODE}_ray_tomography_radial_profile.png"
 
 # Coarse development grid.  tomography_grid() adds a 10% radial margin beyond
 # the array so the eikonal sources/receivers are not placed on the travel-time
@@ -144,7 +144,7 @@ def main() -> None:
     boundary_margin = min(margin_x, margin_y)
     if boundary_margin < GRID_SPACING:
         raise RuntimeError(
-            "TFT grid must extend by at least one cell beyond all transducers; "
+            "Ray tomography grid must extend by at least one cell beyond all transducers; "
             f"current margin is {boundary_margin*1e3:.3f} mm"
         )
     material = _material_kwargs()
@@ -155,7 +155,7 @@ def main() -> None:
     cg0 = float(np.asarray(cg0))
     print(f"Nominal A0 at {frequency/1e3:.0f} kHz: cp={cp0:.3f} m/s, cg={cg0:.3f} m/s")
     print(
-        f"TFT grid: {gx.size} x {gy.size}, dx={GRID_SPACING*1e3:.1f} mm, "
+        f"Ray tomography grid: {gx.size} x {gy.size}, dx={GRID_SPACING*1e3:.1f} mm, "
         f"transducer boundary margin={boundary_margin*1e3:.1f} mm"
     )
     finite_delay = delay[np.isfinite(delay)]
@@ -163,7 +163,7 @@ def main() -> None:
     first_weight = FIRST_WEIGHT_RMS_SCALE * delay_rms
     second_weight = SECOND_WEIGHT_RMS_SCALE * delay_rms
     print(
-        f"Running {N_ITERATIONS} TFT iterations; delay RMS={delay_rms*1e6:.3f} us; "
+        f"Running {N_ITERATIONS} ray tomography iterations; delay RMS={delay_rms*1e6:.3f} us; "
         f"first={first_weight:.3e}, second={second_weight:.3e}"
     )
 
@@ -195,7 +195,7 @@ def main() -> None:
     phase_curve = np.asarray(phase_curve, dtype=float)
     group_curve = np.asarray(group_curve, dtype=float)
 
-    # Diagnose the unconstrained TFT result, then condition the background in
+    # Diagnose the unconstrained ray tomography result, then condition the background in
     # the same physical spirit as the historical HARBUT processing: clip to the
     # selected A0 branch, map to thickness, cap fictitious thickening at the
     # nominal plate thickness, and taper the perturbation back to nominal near
@@ -204,9 +204,9 @@ def main() -> None:
     admissible_max = float(np.max(group_curve))
     finite_raw = np.isfinite(raw_group_velocity)
     if not np.any(finite_raw):
-        raise RuntimeError("TFT returned no finite group-velocity pixels")
+        raise RuntimeError("Ray tomography returned no finite group-velocity pixels")
     print(
-        "Raw TFT group-velocity range: "
+        "Raw ray tomography group-velocity range: "
         f"{np.min(raw_group_velocity[finite_raw]):.3f} to "
         f"{np.max(raw_group_velocity[finite_raw]):.3f} m/s"
     )
@@ -233,7 +233,7 @@ def main() -> None:
     interior = radius <= (DEFAULT_CASE.array_radius - GRID_SPACING)
     clipped_interior = clipped & interior
     print(
-        "Raw TFT pixels clipped to the A0 thickness branch: "
+        "Raw ray tomography pixels clipped to the A0 thickness branch: "
         f"{clipped.sum()}/{clipped.size} ({100*clipped.mean():.2f}%); "
         f"interior {clipped_interior.sum()}/{interior.sum()} "
         f"({100*clipped_interior.sum()/interior.sum():.2f}%)"
@@ -321,11 +321,11 @@ def main() -> None:
     )
     _plot_field(
         axes[0, 1], gx, gy, thickness*1e3,
-        "TFT-derived remaining thickness", "thickness (mm)", vmin=5.5, vmax=10.5,
+        "Ray-tomography-derived remaining thickness", "thickness (mm)", vmin=5.5, vmax=10.5,
     )
     _plot_field(
         axes[1, 0], gx, gy, group_velocity - cg0,
-        "TFT A0 group-velocity perturbation", "cg - cg0 (m/s)",
+        "Ray tomography A0 group-velocity perturbation", "cg - cg0 (m/s)",
     )
     _plot_field(
         axes[1, 1], gx, gy, phase_velocity - cp0,
@@ -349,7 +349,7 @@ def main() -> None:
         2, 1, figsize=(8, 7), constrained_layout=True
     )
     profile_axes[0].plot(radial_r*1e3, radial_true_thickness*1e3, label="true")
-    profile_axes[0].plot(radial_r*1e3, radial_thickness*1e3, label="TFT")
+    profile_axes[0].plot(radial_r*1e3, radial_thickness*1e3, label="Ray tomography")
     profile_axes[0].set_xlim(0.0, DEFAULT_CASE.array_radius*1e3)
     profile_axes[0].set_xlabel("radius (mm)")
     profile_axes[0].set_ylabel("remaining thickness (mm)")

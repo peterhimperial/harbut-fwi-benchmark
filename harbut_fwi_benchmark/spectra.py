@@ -150,7 +150,7 @@ def phase_delay_from_reference(
 
     This implements ``angle(total/reference)/(2*pi*f)``.  It is useful as a
     diagnostic of the carrier phase perturbation, but it is *not* the group
-    travel-time perturbation required by the ray/TFT stage.
+    travel-time perturbation required by the ray tomography stage.
     """
     total = np.asarray(total, dtype=np.complex128)
     reference = np.asarray(reference, dtype=np.complex128)

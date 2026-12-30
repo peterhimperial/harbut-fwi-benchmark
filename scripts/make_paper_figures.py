@@ -38,7 +38,7 @@ def read_table(path):
         rows = csv.reader(stream)
         names = next(rows)
         return {
-            key: np.asarray(values, dtype=str if key in {"method", "host", "workstation"} else float)
+            key: np.asarray(values, dtype=str if key in {"method", "workstation"} else float)
             for key, values in zip(names, zip(*rows, strict=True), strict=True)
         }
 
@@ -106,11 +106,11 @@ def read_saved_runs(root):
     # Directory of the original per-path HARBUT reruns.
     processed = root / "data/processed/harbut_per_path"
     comparison = read_table(processed / "sweep_before_after.csv")
+    # Runs saved before v1.0.1 use the earlier column name.
+    comparison = {"ray_tomography_s" if key == "tft_s" else key: value for key, value in comparison.items()}
     require_equal(comparison["width_mm"], (*WIDTHS, 80, 80), "Sweep widths")
     require_equal(comparison["depth_mm"], (4,) * 8 + (2, 6), "Sweep depths")
     hann = read_table(frozen / "hann_historical_timings.csv")
-    hann.pop("host", None)
-    hann["workstation"] = np.full(hann["width_mm"].size, "A")
     # Reuse the exact published Echo sampling and recorded timings.
     echo = load_snapshot(root / PAPER_INPUTS)["echo"]
     return {
@@ -144,7 +144,7 @@ def check_values(data):
         np.degrees(np.arctan2(direction[1], direction[0])) % 180, 172.0686,
         rtol=0, atol=0.001, err_msg="Echo profile angle in degrees",
     )
-    ratios = hann["fwi_over_tft_plus_harbut"][hann["depth_mm"] == 4]
+    ratios = hann["fwi_over_ray_tomography_plus_harbut"][hann["depth_mm"] == 4]
     checks = (
         ("Width recovery HARBUT/FWI (30, 80, 120 mm, %)", widths, 1,
          [[23.2, 22.8], [79.5, 74.9], [89.3, 90.3]]),
@@ -157,8 +157,8 @@ def check_values(data):
                              [2.834, 3.350, 15348, 8242, 839, 0.130]]),
         ("Runtime ratios (width min/max, Echo)", [ratios.min(), ratios.max(), echo["ratio"]], 0,
          [642, 952, 1547]),
-        ("Echo runtime (HARBUT s, TFT + HARBUT s, FWI min)",
-         [echo["diffraction_s"], echo["diffraction_s"] + echo["tft_s"], echo["fwi_s"] / 60],
+        ("Echo runtime (HARBUT s, ray tomography + HARBUT s, FWI min)",
+         [echo["diffraction_s"], echo["diffraction_s"] + echo["ray_tomography_s"], echo["fwi_s"] / 60],
          2, [9.98, 22.20, 572.25]),
     )
     for label, actual, decimals, expected in checks:
@@ -194,9 +194,9 @@ def write_tables(data, out):
     write_table(out, "echo_profile", ("distance_mm", "true_mm", "harbut_mm", "fwi_mm"),
                 ((x, *row) for x, row in zip(echo["offset_mm"], echo["profile_mm"])))
     write_table(out, "echo_timings", (
-        "workstation", "harbut_diffraction_s", "harbut_tft_s", "fwi_35khz_s",
-        "fwi_60khz_s", "fwi_inversion_s", "fwi_over_tft_plus_harbut",
-    ), [("B", echo["diffraction_s"], echo["tft_s"], *echo["fwi_stage_s"], echo["fwi_s"], echo["ratio"])])
+        "workstation", "harbut_diffraction_s", "ray_tomography_s", "fwi_35khz_s",
+        "fwi_60khz_s", "fwi_inversion_s", "fwi_over_ray_tomography_plus_harbut",
+    ), [("B", echo["diffraction_s"], echo["ray_tomography_s"], *echo["fwi_stage_s"], echo["fwi_s"], echo["ratio"])])
 
 
 def paper_style():
@@ -376,8 +376,8 @@ def runtime(hann, echo):
     names = ("Iterative HARBUT", "Ray tomography + HARBUT", "FWI")
     widths = hann["depth_mm"] == 4
     h = hann["harbut_diffraction_s"][widths]
-    y = (h, h + hann["harbut_tft_s"][widths], hann["fwi_inversion_s"][widths])
-    e = (float(echo["diffraction_s"]), float(echo["diffraction_s"] + echo["tft_s"]), float(echo["fwi_s"]))
+    y = (h, h + hann["ray_tomography_s"][widths], hann["fwi_inversion_s"][widths])
+    e = (float(echo["diffraction_s"]), float(echo["diffraction_s"] + echo["ray_tomography_s"]), float(echo["fwi_s"]))
     handles = []
     for i, (series, time, marker, colour, name) in enumerate(zip(y, e, ("o", "s", "^"), COLOURS, names)):
         style = dict(marker=marker, color=colour, markerfacecolor="none", lw=1, ms=4)

@@ -13,7 +13,7 @@ WIDTH_REQUIRED = (
     "true_centre_thickness_m", "harbut_centre_thickness_m",
     "fwi_centre_thickness_m", "harbut_recovered_depth_fraction",
     "fwi_recovered_depth_fraction", "harbut_rmse_m", "fwi_rmse_m",
-    "harbut_time_s", "tft_time_s", "fwi_time_s", "fwi_iterations",
+    "harbut_time_s", "ray_tomography_time_s", "fwi_time_s", "fwi_iterations",
     "fwi_factorizations",
 )
 
@@ -24,7 +24,7 @@ DEPTH_REQUIRED = (
     "true_centre_thickness_m", "harbut_centre_thickness_m",
     "fwi_centre_thickness_m", "harbut_recovered_depth_fraction",
     "fwi_recovered_depth_fraction", "harbut_rmse_m", "fwi_rmse_m",
-    "harbut_time_s", "tft_time_s", "fwi_time_s", "fwi_iterations",
+    "harbut_time_s", "ray_tomography_time_s", "fwi_time_s", "fwi_iterations",
     "fwi_factorizations",
 )
 

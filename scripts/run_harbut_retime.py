@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Retest HARBUT with common per-path calibration on one timing host."""
+"""Retest HARBUT with common per-path calibration on one timing machine."""
 
 import argparse
 import csv
@@ -50,7 +50,7 @@ def comparison_row(before, old_index, after, new_index, width, depth):
         "rmse_before_mm": 1000 * before["harbut_rmse_m"][old_index],
         "rmse_after_mm": 1000 * after["rmse_m"][new_index],
         "diffraction_s": after["harbut_wall_time_s"][new_index],
-        "tft_s": after["tft_wall_time_s"][new_index],
+        "ray_tomography_s": after["ray_tomography_wall_time_s"][new_index],
     }
 
 
@@ -66,7 +66,7 @@ def main():
     before_width = load_width_results(FROZEN / "width_sweep.npz")
     before_depth = load_depth_results(FROZEN / "depth_sweep.npz")
     registers = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
-    print(f"Host: {platform.node()}; Python: {platform.python_version()}; NumPy: {np.__version__}")
+    print(f"Python: {platform.python_version()}; NumPy: {np.__version__}")
     print(f"CPU load at start: {os.getloadavg()}; thread limits: "
           + ", ".join(f"{key}={os.environ.get(key, 'unset')}" for key in registers))
     out.mkdir(parents=True, exist_ok=False)
@@ -80,7 +80,7 @@ def main():
         after = axisymmetric(
             out / f"depth_{depth}", widths_mm=(80,), defect_depth=depth * 1e-3,
             measurement_path=lambda _width: path,
-            minimum_thickness=3.5e-3, tft_thickness_bounds=(3.5e-3, 10.5e-3),
+            minimum_thickness=3.5e-3, ray_tomography_thickness_bounds=(3.5e-3, 10.5e-3),
         )
         i = int(np.flatnonzero(before_depth["depths_mm"] == depth).item())
         rows.append(comparison_row(before_depth, i, after, 0, 80, depth))
@@ -109,13 +109,13 @@ def main():
     )
     with np.load(result["output_file"]) as echo:
         diffraction_s = echo["harbut_wall_time_history_s"].sum()
-        tft_s = echo["tft_wall_time_s"].item()
+        ray_tomography_s = echo["ray_tomography_wall_time_s"].item()
         rmse_mm = 1000 * echo["rmse_history"][-1]
     with (out / "echo_timing.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
-        writer.writerow(("host", "diffraction_s", "tft_s", "arrival_extraction_s", "rmse_mm"))
-        writer.writerow((platform.node(), diffraction_s, tft_s, arrival_s, rmse_mm))
-    print(f"Echo diffraction {diffraction_s:.3f} s; TFT {tft_s:.3f} s; "
+        writer.writerow(("diffraction_s", "ray_tomography_s", "arrival_extraction_s", "rmse_mm"))
+        writer.writerow((diffraction_s, ray_tomography_s, arrival_s, rmse_mm))
+    print(f"Echo diffraction {diffraction_s:.3f} s; ray tomography {ray_tomography_s:.3f} s; "
           f"arrival extraction {arrival_s:.3f} s; RMSE {rmse_mm:.3f} mm")
     print(f"CPU load at end: {os.getloadavg()}")
     print(f"Saved comparison tables in {out}")

@@ -47,7 +47,7 @@ def run_full_acquisition(measurement, truth_evaluator, output_root, *, width_mm,
         for f in band_f
     ])
     cp_brt=float(np.asarray(gw.velocities(
-        production_harbut.TFT_FREQUENCY,DEFAULT_CASE.thickness,"A0",**production_harbut._material_kwargs()
+        production_harbut.RAY_TOMOGRAPHY_FREQUENCY,DEFAULT_CASE.thickness,"A0",**production_harbut._material_kwargs()
     )[0]))
     path_distance=pair_distances(array_xy,array_xy)
     start=perf_counter()
@@ -86,7 +86,7 @@ def run_full_acquisition(measurement, truth_evaluator, output_root, *, width_mm,
         truth_evaluator=truth_evaluator,
         output_root=output_root,
         minimum_thickness=3.5e-3,
-        tft_thickness_bounds=(3.5e-3,10.5e-3),
+        ray_tomography_thickness_bounds=(3.5e-3,10.5e-3),
         brt_threshold_delay=brt_delay,
     )
 

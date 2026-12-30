@@ -29,10 +29,7 @@ else
     P.W.ratio = read_npy(baseW,'widths_over_lambda');
     timing_file = fullfile(frozen,'hann_historical_timings.csv');
     P.hann_times = readtable(timing_file);
-    if ismember('host',P.hann_times.Properties.VariableNames)
-        P.hann_times = removevars(P.hann_times,'host');
-    end
-    P.hann_times.workstation = repmat("A",height(P.hann_times),1);
+    P.hann_times.workstation = string(P.hann_times.workstation);
     P.E = echo_data(root,work);
 end
 check_values(P);
@@ -102,10 +99,10 @@ E.metrics=array2table(M,'VariableNames',{'loss_at_true_deepest_mm','maximum_foot
     'area_over_1mm_mm2','area_over_2mm_mm2','area_over_3mm_mm2','whole_field_rmse_mm'});
 E.metrics=addvars(E.metrics,["True";"HARBUT";"FWI"],'Before',1,'NewVariableNames','method');
 E.diffraction_s=sum(read_npy(h,'harbut_wall_time_history_s'));
-E.tft_s=read_npy(h,'tft_wall_time_s');
+E.ray_tomography_s=read_npy(h,'tft_wall_time_s');
 E.fwi_stage_s=read_npy(f,'stage_wall_time_s');
 E.fwi_s=sum(E.fwi_stage_s);
-E.ratio=E.fwi_s/(E.diffraction_s+E.tft_s);
+E.ratio=E.fwi_s/(E.diffraction_s+E.ray_tomography_s);
 E.error_limit=max(cellfun(@(a)max(abs(a-E.thickness_mm{1}),[],'all'),E.thickness_mm(2:3)));
 end
 
@@ -118,14 +115,14 @@ check(round([min(d.harbut_rmse_mm),max(d.harbut_rmse_mm);min(d.fwi_rmse_mm),max(
     [0.045 0.071;0.022 0.052],'depth RMSE ranges');
 check(round(E.metrics{:,2:7},3),[5 5 15499 9337 1831 0; ...
     2.961 3.330 15369 8491 786 0.134;2.834 3.350 15348 8242 839 0.130],'Echo metrics');
-r=P.hann_times.fwi_over_tft_plus_harbut(P.hann_times.depth_mm==4);
+r=P.hann_times.fwi_over_ray_tomography_plus_harbut(P.hann_times.depth_mm==4);
 check(round([min(r),max(r),E.ratio]),[642 952 1547],'timing ratios');
-check(round([E.diffraction_s,E.diffraction_s+E.tft_s,E.fwi_s/60],2),[9.98 22.20 572.25],'Echo runtime');
+check(round([E.diffraction_s,E.diffraction_s+E.ray_tomography_s,E.fwi_s/60],2),[9.98 22.20 572.25],'Echo runtime');
 fprintf('Width recovery HARBUT/FWI (30, 80, 120 mm): %.1f/%.1f, %.1f/%.1f, %.1f/%.1f %%\n',pairs([1 6 8],:).');
 fprintf('Depth recovery HARBUT/FWI (2, 4, 6 mm): %.1f/%.1f, %.1f/%.1f, %.1f/%.1f %%\n',[d.harbut_recovery_pct,d.fwi_recovery_pct].');
 fprintf('Depth RMSE ranges (mm): %.3f–%.3f and %.3f–%.3f\n',min(d.harbut_rmse_mm),max(d.harbut_rmse_mm),min(d.fwi_rmse_mm),max(d.fwi_rmse_mm));
 disp(E.metrics);
-fprintf('Runtime ratios: width %.0f–%.0f; Echo %.0f. Echo: %.2f s, %.2f s, %.2f min.\n',min(r),max(r),E.ratio,E.diffraction_s,E.diffraction_s+E.tft_s,E.fwi_s/60);
+fprintf('Runtime ratios: width %.0f–%.0f; Echo %.0f. Echo: %.2f s, %.2f s, %.2f min.\n',min(r),max(r),E.ratio,E.diffraction_s,E.diffraction_s+E.ray_tomography_s,E.fwi_s/60);
 end
 
 function check(actual,expected,what)
@@ -146,8 +143,8 @@ profile=array2table([P.E.offset_mm,P.E.profile_mm], ...
     'VariableNames',{'distance_mm','true_mm','harbut_mm','fwi_mm'});
 writetable(profile,fullfile(out,'echo_profile.csv'));
 E=P.E;
-timing=table("B",E.diffraction_s,E.tft_s,E.fwi_stage_s(1),E.fwi_stage_s(2),E.fwi_s,E.ratio, ...
-    'VariableNames',{'workstation','harbut_diffraction_s','harbut_tft_s','fwi_35khz_s','fwi_60khz_s','fwi_inversion_s','fwi_over_tft_plus_harbut'});
+timing=table("B",E.diffraction_s,E.ray_tomography_s,E.fwi_stage_s(1),E.fwi_stage_s(2),E.fwi_s,E.ratio, ...
+    'VariableNames',{'workstation','harbut_diffraction_s','ray_tomography_s','fwi_35khz_s','fwi_60khz_s','fwi_inversion_s','fwi_over_ray_tomography_plus_harbut'});
 writetable(timing,fullfile(out,'echo_timings.csv'));
 end
 
@@ -334,11 +331,11 @@ fig=new_figure(8.5);
 layout=tiledlayout(fig,1,2,'TileSpacing','compact','Padding','loose');
 C=colours();
 marks={'o','s','^'};
-names={'Iterative HARBUT','TFT + HARBUT','FWI'};
+names={'Iterative HARBUT','Ray tomography + HARBUT','FWI'};
 w=T(T.depth_mm==4,:);
 assert(isequal(w.width_mm,[30;40;50;60;70;80;100;120]));
 h=w.harbut_diffraction_s;
-y=[h,h+w.harbut_tft_s,w.fwi_inversion_s];
+y=[h,h+w.ray_tomography_s,w.fwi_inversion_s];
 ax=nexttile(layout);
 hold(ax,'on'); ax.YScale='log';
 for j=1:3
@@ -353,17 +350,17 @@ panel(ax,'a');
 
 ax=nexttile(layout);
 hold(ax,'on'); ax.YScale='log';
-e=[E.diffraction_s,E.diffraction_s+E.tft_s,E.fwi_s];
+e=[E.diffraction_s,E.diffraction_s+E.ray_tomography_s,E.fwi_s];
 for j=1:3
     plot(ax,j,e(j),marks{j},'Color',C(j,:),'LineWidth',1,'MarkerSize',4);
 end
 text(ax,1,e(1)*1.3,sprintf('%.2f s',e(1)),'HorizontalAlignment','center','VerticalAlignment','bottom');
 text(ax,2,e(2)*1.3,sprintf('%.2f s',e(2)),'HorizontalAlignment','center','VerticalAlignment','bottom');
 text(ax,3,e(3)/1.5,sprintf('%.1f min',e(3)/60),'HorizontalAlignment','center');
-xticks(ax,1:3); xticklabels(ax,{'HARBUT','TFT + HARBUT','FWI'}); xtickangle(ax,0);
+xticks(ax,1:3); xticklabels(ax,{'HARBUT','Ray tomography + HARBUT','FWI'}); xtickangle(ax,0);
 xlabel(ax,'Echo reconstruction [workstation B]');
 ylim(ax,[3 6e4]); xlim(ax,[0.45 3.55]); ax.YGrid='on';
-text(ax,0.98,0.04,sprintf('FWI / (TFT + HARBUT) = %.0f×',E.ratio), ...
+text(ax,0.98,0.04,sprintf('FWI / (Ray tomography + HARBUT) = %.0f×',E.ratio), ...
     'Units','normalized','HorizontalAlignment','right','VerticalAlignment','bottom');
 panel(ax,'b');
 save_plot(fig,out,'fig07_runtime');

@@ -29,7 +29,7 @@ def main():
         profile_plot_file=plot_root / f"w080_d{depth_mm}_harbut60_profile.png",
         arrival_plot_file=plot_root / f"w080_d{depth_mm}_harbut60_arrivals.png",
         minimum_thickness=3.5e-3,
-        tft_thickness_bounds=(3.5e-3, 10.5e-3),
+        ray_tomography_thickness_bounds=(3.5e-3, 10.5e-3),
     )
 
 if __name__ == "__main__":

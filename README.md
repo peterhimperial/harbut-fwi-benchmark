@@ -11,7 +11,8 @@ full-elastic guided-wave measurements. The solvers are maintained separately in
 [eikonal-solver](https://github.com/peterhimperial/eikonal-solver).
 
 This repository is archived on Zenodo:
-[10.5281/zenodo.25527274](https://doi.org/10.5281/zenodo.25527274) (v1.0.0).
+[10.5281/zenodo.25527273](https://doi.org/10.5281/zenodo.25527273). This DOI covers
+all versions and opens the latest one.
 
 ## Regenerate the paper figures and tables
 

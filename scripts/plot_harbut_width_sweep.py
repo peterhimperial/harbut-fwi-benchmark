@@ -3,7 +3,7 @@
 
 This deliberately treats resolution as a continuous reconstruction-performance
 question rather than assigning a binary resolved/unresolved label.  It does not
-rerun TFT or HARBUT.
+rerun ray tomography or HARBUT.
 """
 
 from pathlib import Path

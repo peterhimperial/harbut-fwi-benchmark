@@ -13,14 +13,14 @@ See `SOFTWARE_VERSIONS.md` for the corresponding public reproducibility versions
 - acoustic-fwi: `ebd579a702ee4571d1c04b8ba01dda8e9dc5ff1e`
 - harbut: `f304453322f9ce138d48306e7146814b9e64b521`
 - eikonal-solver: `UNKNOWN`
-- Timing machine: `workstation A`
+- Timing machine: workstation A
 - Full hardware record: `timing_workstation_a_system.txt`
 
-Primary HARBUT timing is the eight-stage iterative reconstruction only. TFT initialisation is reported separately. FWI time is the complete 35→60 kHz inversion time stored by the production runs.
+Primary HARBUT timing is the eight-stage iterative reconstruction only. Ray tomography initialisation is reported separately. FWI time is the complete 35→60 kHz inversion time stored by the production runs.
 
 ## Width sweep — D = 4 mm
 
-| W (mm) | W/λ60 | H centre (mm) | FWI centre (mm) | H recovery (%) | FWI recovery (%) | H RMSE (mm) | FWI RMSE (mm) | H time (s) | TFT (s) | FWI (min) | FWI/H | FWI/(TFT+H) | FWI iters 35/60 |
+| W (mm) | W/λ60 | H centre (mm) | FWI centre (mm) | H recovery (%) | FWI recovery (%) | H RMSE (mm) | FWI RMSE (mm) | H time (s) | Ray tomography (s) | FWI (min) | FWI/H | FWI/(ray tomography+H) | FWI iters 35/60 |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|
 | 30 | 0.897 | 9.081 | 9.089 | 23.0 | 22.8 | 0.067 | 0.062 | 5.16 | 2.89 | 86.1 | 1000× | 642× | 18/8 |
 | 40 | 1.196 | 8.576 | 8.550 | 35.6 | 36.2 | 0.071 | 0.065 | 5.17 | 3.24 | 133.4 | 1547× | 952× | 23/17 |
@@ -33,7 +33,7 @@ Primary HARBUT timing is the eight-stage iterative reconstruction only. TFT init
 
 ## Depth sweep — W = 80 mm
 
-| D (mm) | H centre (mm) | FWI centre (mm) | H recovery (%) | FWI recovery (%) | H RMSE (mm) | FWI RMSE (mm) | H time (s) | TFT (s) | FWI (min) | FWI/H | FWI/(TFT+H) | FWI iters 35/60 |
+| D (mm) | H centre (mm) | FWI centre (mm) | H recovery (%) | FWI recovery (%) | H RMSE (mm) | FWI RMSE (mm) | H time (s) | Ray tomography (s) | FWI (min) | FWI/H | FWI/(ray tomography+H) | FWI iters 35/60 |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|
 | 2 | 8.381 | 8.510 | 80.9 | 74.5 | 0.032 | 0.022 | 5.20 | 4.03 | 97.1 | 1120× | 631× | 17/14 |
 | 4 | 6.812 | 7.005 | 79.7 | 74.9 | 0.046 | 0.041 | 5.20 | 4.26 | 135.1 | 1559× | 857× | 21/17 |
@@ -43,4 +43,4 @@ Primary HARBUT timing is the eight-stage iterative reconstruction only. TFT init
 
 - The Pogo transient is a 5-cycle Hann toneburst centred at 50 kHz. The headline HARBUT reconstruction uses its 60 kHz component.
 - Acoustic FWI uses 35→60 kHz continuation; 60 kHz sets the final spatial bandwidth in the controlled comparison.
-- Timing ratios use same-machine production runs on `workstation A`.
+- Timing ratios use same-machine production runs on workstation A.
