@@ -372,8 +372,8 @@ def echo_profile(echo):
 def runtime(hann, echo):
     fig = new_figure(8.5)
     left, right = fig.subplots(1, 2)
-    fig.subplots_adjust(left=0.13, right=0.91, top=0.85, bottom=0.16, wspace=0.19)
-    names = ("Iterative HARBUT", "TFT + HARBUT", "FWI")
+    fig.subplots_adjust(left=0.075, right=0.985, top=0.915, bottom=0.16, wspace=0.17)
+    names = ("Iterative HARBUT", "Ray tomography + HARBUT", "FWI")
     widths = hann["depth_mm"] == 4
     h = hann["harbut_diffraction_s"][widths]
     y = (h, h + hann["harbut_tft_s"][widths], hann["fwi_inversion_s"][widths])
@@ -391,11 +391,11 @@ def runtime(hann, echo):
     left.set(xlabel="Hann width, W (mm) [workstation A]", ylabel="Wall-clock time (s)",
              xlim=(0.55, 8.45), xticks=np.arange(1, 9), xticklabels=WIDTHS)
     right.set(xlabel="Echo reconstruction [workstation B]", xlim=(0.45, 3.55),
-              xticks=(1, 2, 3), xticklabels=("Iterative\nHARBUT", *names[1:]))
+              xticks=(1, 2, 3), xticklabels=("Iterative\nHARBUT", "Ray tomography\n+ HARBUT", "FWI"))
     right.text(1, e[0] * 1.3, f"{e[0]:.2f} s", ha="center", va="bottom")
     right.text(2, e[1] * 1.3, f"{e[1]:.2f} s", ha="center", va="bottom")
     right.text(3, e[2] / 1.5, f"{e[2] / 60:.1f} min", ha="center", va="center")
-    right.text(0.985, 0.38, f"FWI / (TFT + HARBUT) = {float(echo['ratio']):.0f}×",
+    right.text(0.985, 0.38, f"FWI / (Ray tomography + HARBUT) = {float(echo['ratio']):.0f}×",
                transform=right.transAxes, ha="right", va="bottom")
     key(fig, handles, top=True)
     return fig
@@ -418,7 +418,7 @@ def generate(data, out):
                     np.arange(0.5, 4.01, 0.5), (0, 105), np.arange(0, 101, 20)),
             depth_profiles(depth),
             summary(depth, depth["depth_mm"], "True wall-loss depth, D (mm)",
-                    (2, 6), DEPTHS, (65, 105), (70, 80, 90, 100)),
+                    (1.8, 6.2), DEPTHS, (65, 105), (70, 80, 90, 100)),
             echo_maps(echo), echo_profile(echo), runtime(data["hann"], echo),
         )
         for fig, name in zip(figures, STEMS):
